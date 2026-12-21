@@ -1,6 +1,6 @@
 import mysql from 'mysql2'
 import pg from 'pg'
-import { allowEdit, collect, grid, requireThat } from './policy.mjs'
+import { abortable, allowEdit, collect, grid, requireThat } from './policy.mjs'
 
 const scalar = (x) => typeof x === 'string' && x.length <= 16384 && !x.includes('\0')
 function quote(id, pgMode) {
@@ -68,17 +68,24 @@ async function connect(p, password, isPG, signal) {
     charset: 'UTF8MB4_UNICODE_CI',
   })
   raw.on('error', () => {})
-  const close = () => raw.destroy()
+  const close = () => {
+    raw.destroy()
+    raw.stream.destroy()
+  }
   signal.addEventListener('abort', close, { once: true })
   try {
-    await new Promise((resolve, reject) => raw.connect((err) => (err ? reject(err) : resolve())))
+    await abortable(
+      signal,
+      new Promise((resolve, reject) => raw.connect((err) => (err ? reject(err) : resolve()))),
+    )
   } catch (e) {
     close()
     throw e
   }
   const db = raw.promise()
   const run = async (text, params = []) => {
-    const [rows, fields] = params.length ? await db.execute(text, params) : await db.query(text)
+    signal.throwIfAborted()
+    const [rows, fields] = await abortable(signal, params.length ? db.execute(text, params) : db.query(text))
     return { rows, columns: fields?.map((f) => f.name), count: rows.affectedRows }
   }
   return {
@@ -86,16 +93,27 @@ async function connect(p, password, isPG, signal) {
     close,
     async read(text) {
       // A user LIMIT can override sql_select_limit. Stop reading after the first page.
+      signal.throwIfAborted()
       const result = raw.query(text),
         page = collect()
       let columns
       result.on('fields', (fields) => {
         columns = fields.map((f) => f.name)
       })
-      for await (const row of result.stream({ highWaterMark: 1 })) {
-        if (!page.add(row)) break
+      // A transport failure can reach the connection without reaching Query.stream().
+      const rows = result.stream({ highWaterMark: 1 })
+      const stop = () => rows.destroy(Error('connect'))
+      raw.on('error', stop)
+      raw.stream.on('close', stop)
+      signal.addEventListener('abort', stop, { once: true })
+      try {
+        for await (const row of rows) if (!page.add(row)) break
+        return page.finish(columns)
+      } finally {
+        signal.removeEventListener('abort', stop)
+        raw.off('error', stop)
+        raw.stream.off('close', stop)
       }
-      return page.finish(columns)
     },
   }
 }

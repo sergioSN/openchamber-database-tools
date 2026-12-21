@@ -2,13 +2,14 @@ import { createServer } from 'node:http'
 import { profile } from '../profiles.mjs'
 import { redis } from './redis.mjs'
 import { sql } from './sql.mjs'
-import { allowEdit, requireThat, select, redisRead } from './policy.mjs'
+import { abortable, allowEdit, requireThat, select, redisRead } from './policy.mjs'
 
 const { OPENCHAMBER_SERVICE_PORT: port, OPENCHAMBER_SERVICE_TOKEN: token } = process.env
 if (!token || !port) throw Error('Missing host configuration')
 let active = 0
 const server = createServer(async (req, res) => {
   const send = (status, value) => {
+    if (res.destroyed) return
     res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
     res.end(JSON.stringify(value))
   }
@@ -36,7 +37,8 @@ const server = createServer(async (req, res) => {
     // Refuse invalid statements before initiating the connection.
     if (r.op === 'query') r.query = p.engine === 'redis' ? redisRead(r.query) : select(r.query)
     controller.signal.throwIfAborted()
-    const result = await (p.engine === 'redis' ? redis : sql)(p, r.password, r, controller.signal)
+    const driver = p.engine === 'redis' ? redis : sql
+    const result = await abortable(controller.signal, driver(p, r.password, r, controller.signal))
     send(200, result)
   } catch (e) {
     const safe = ['invalid', 'engine', 'host', 'readonly', 'stale', 'unsafe', 'unsupported', 'connect']

@@ -1,3 +1,12 @@
+// Client libraries can leave a promise pending after a dropped socket.
+export function abortable(signal, pending) {
+  return new Promise((resolve, reject) => {
+    const abort = () => reject(signal.reason)
+    signal.addEventListener('abort', abort, { once: true })
+    pending.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort))
+    if (signal.aborted) abort()
+  })
+}
 export function requireThat(value, code = 'invalid') {
   if (!value) throw new Error(code)
 }
