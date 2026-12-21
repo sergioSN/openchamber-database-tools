@@ -450,7 +450,7 @@ function connected(p) {
       if (!redis) consoleView.complete(data.rows.map((r) => r[1]))
       for (const [schema, name, type] of data.rows) {
         const query = redis ? { op: 'value', key: schema } : { op: 'table', table: { schema, name }, page: 0 }
-        const text = redis ? schema : (p.engine === 'postgresql' ? schema + '.' : '') + name
+        const text = redis ? JSON.stringify(schema) : (p.engine === 'postgresql' ? schema + '.' : '') + name
         const view = tool(redis ? 'key' : 'table', text, () => load(query), true, 'view')
         view.title = text + (type ? ' · ' + type : '')
         const item = row(view)
@@ -487,7 +487,11 @@ function connected(p) {
       const data = await request(p, password, action)
       if (revision !== version || id !== latest) return
       const ms = Math.round(performance.now() - start)
-      const title = action.table?.name || action.key || t('Results', 'Resultados')
+      const title = action.table
+        ? action.table.schema + '.' + action.table.name
+        : action.op === 'value'
+          ? JSON.stringify(action.key)
+          : t('Results', 'Resultados')
       const editable =
         canEdit &&
         !data.clipped &&

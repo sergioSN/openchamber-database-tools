@@ -209,6 +209,7 @@ try {
     assert.equal(await frame.locator('#editing').isChecked(), false)
     await frame.locator('#editing').check()
     await frame.getByText('Trial', { exact: true }).click()
+    assert.match(await frame.locator('dialog h2').innerText(), /sample\.orders.*label/)
     await frame.locator('dialog textarea').fill('Revised')
     await click('confirm')
     await frame.getByText('Revised', { exact: true }).waitFor()
@@ -243,6 +244,31 @@ try {
     await click('run')
     await frame.getByText('Fountain pen', { exact: true }).waitFor()
     await shot('console')
+    const frameElement = await frame.frameElement()
+    const checkWidth = async () => {
+      const [viewport, client, scroll, grid, content] = await frame.evaluate(() => [
+        innerWidth,
+        document.documentElement.clientWidth,
+        document.documentElement.scrollWidth,
+        document.querySelector('.scroll').clientWidth,
+        document.querySelector('.scroll').scrollWidth,
+      ])
+      console.log('Narrow panel widths', { viewport, client, scroll, grid, content })
+      assert(scroll <= client && client <= viewport)
+      assert(grid > 240 && content > grid)
+    }
+    await frameElement.evaluate((e) => e.style.setProperty('max-width', '360px', 'important'))
+    await frame.locator('#hide-rail').waitFor()
+    await click('hide-rail')
+    assert(await frame.locator('#run').isVisible())
+    await checkWidth()
+    await click('menu')
+    await frame.locator('.view').filter({ hasText: 'products' }).click()
+    await frame.locator('#editing').waitFor()
+    await checkWidth()
+    await shot('narrow')
+    await frameElement.evaluate((e) => e.style.removeProperty('max-width'))
+    await click('menu')
     await click('copy')
     assert((await frame.locator('dialog textarea').inputValue()).includes('Sketchbook'))
     await page.keyboard.press('Escape')
@@ -252,6 +278,15 @@ try {
   } else {
     await page.keyboard.press('Escape')
   }
+  await click('add')
+  await frame.locator('#name').fill('Reports · Prod')
+  await frame.locator('#host').fill('reports.example.invalid')
+  await frame.locator('#user').fill('example')
+  await frame.locator('#env').selectOption('prod')
+  await click('save')
+  await click('open')
+  await frame.locator('dialog .warning').waitFor()
+  await page.keyboard.press('Escape')
   await testBlock(browser, await frame.evaluate(() => window.snapshot), await stored())
   assert.deepEqual(errors, [])
   console.log('Web passed', es ? 'es' : 'en')

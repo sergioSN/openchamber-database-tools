@@ -14,6 +14,7 @@ import {
   select,
   t,
   target,
+  transportWarning,
   workspace,
 } from './common.mjs'
 
@@ -37,8 +38,9 @@ init(
       if (changed) return
       if (call.name !== 'DatabaseQuery') return
       if (call.answered !== null) return answer(call.answered)
-      if (current === call.args.query) return
-      current = call.args.query
+      const query = call.args.query ?? ''
+      if (current === query) return
+      current = query
       show(state, current)
     })
     new ResizeObserver(() =>
@@ -71,6 +73,7 @@ function show(state, query) {
   sql.spellcheck = false
   const auth = node('div', 'auth'),
     targetLabel = node('small', 'target'),
+    warning = node('small', 'warning'),
     status = node('div', 'status'),
     review = node('div', 'review')
   const chosen = () => profiles.find((p) => p.id === picker.value)
@@ -86,11 +89,20 @@ function show(state, query) {
   sql.oninput = invalidate
   function credentials() {
     invalidate()
+    if (secret) secret.value = ''
     auth.replaceChildren()
     const p = chosen()
     targetLabel.textContent = p ? target(p) : ''
+    warning.textContent = p ? transportWarning(p) : ''
     if (!p) return
     secret = secretInput()
+    let expiry
+    secret.oninput = () => {
+      clearTimeout(expiry)
+      expiry = setTimeout(() => {
+        if (secret) secret.value = ''
+      }, 600000)
+    }
     const hasVault = !!state.blobs[p.id]
     stored = hasVault
     const toggle = button(
@@ -150,7 +162,10 @@ function show(state, query) {
         const data = await request(p, password, { op: 'query', query: source })
         if (id !== runId || version !== revision) return
         const out = node('textarea', 'code')
-        const text = JSON.stringify({ columns: data.columns, rows: data.rows })
+        const text = JSON.stringify({ columns: data.columns, rows: data.rows }).replace(
+          /\p{Bidi_Control}/gu,
+          (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'),
+        )
         out.value = text.slice(0, 2000)
         out.maxLength = 2000
         out.rows = 5
@@ -193,7 +208,7 @@ function show(state, query) {
     ),
   )
   root.append(label(t('Proposed query', 'Consulta propuesta'), sql))
-  if (profiles.length) root.append(picker, targetLabel, auth)
+  if (profiles.length) root.append(picker, targetLabel, warning, auth)
   else
     root.append(
       node(

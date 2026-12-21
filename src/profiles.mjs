@@ -76,16 +76,16 @@ export function merge(saved, profiles) {
       result.push(p)
   return result
 }
-function environment(name) {
-  const tests = {
-    prod: 'prod|production|producción|live',
-    pre: 'pre|preprod|preproduction|staging|stage',
-    test: 'test|testing|qa',
-    dev: 'dev|development|local',
-  }
-  for (const [k, v] of Object.entries(tests))
-    if (new RegExp('(^|[^a-z0-9])(' + v + ')([^a-z0-9]|$)', 'i').test(name)) return k
-  return 'other'
+export function suggestEnvironment(name, database, host) {
+  const all = [name, database, host].join(' ')
+  // DNS suffixes like .cluster.local must never suggest write access.
+  if (/(?:^|[^a-z0-9])(?:prod|prd|production|producción|live)\d*(?:[^a-z0-9]|$)/i.test(all)) return 'prod'
+  if (/(?:^|[^a-z0-9])(?:pre|preprod|preproduction|staging|stage)\d*(?:[^a-z0-9]|$)/i.test(all)) return 'pre'
+  const labels = [name.split('@')[0], database].join(' ')
+  const test = /(?:^|[^a-z0-9])(?:test|testing|qa)\d*(?:[^a-z0-9]|$)/i.test(labels)
+  const dev = /(?:^|[^a-z0-9])(?:dev|development)\d*(?:[^a-z0-9]|$)/i.test(labels)
+  if (test === dev) return 'other'
+  return test ? 'test' : 'dev'
 }
 
 // Parse in the panel. Never send the XML, its options, or its original URLs to the service.
@@ -133,7 +133,7 @@ export function importSources(xmlFiles, scope = '') {
           user: s.user,
           folder: s.folder,
           scope,
-          env: environment(name + ' ' + address.database + ' ' + address.host),
+          env: suggestEnvironment(name, address.database, address.host),
         }),
       )
     } catch {

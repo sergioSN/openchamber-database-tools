@@ -14,6 +14,7 @@ import {
   secretInput,
   passwordFromVault,
   target,
+  transportWarning,
   message,
 } from './common.mjs'
 import { space, checkbox, modal, tool } from './ui.mjs'
@@ -51,6 +52,11 @@ export function configure(state, p, refresh) {
     scope = scopeMenu(state, p?.scope),
     tls = checkbox(t('TLS · verify certificate', 'TLS · verificar certificado'), p?.tls)
   const pw = secretInput()
+  const transport = node(
+    'small',
+    'warning',
+    transportWarning({ host: host.value, tls: tls.controlInput.checked }),
+  )
   name.id = 'name'
   engine.id = 'engine'
   host.id = 'host'
@@ -73,6 +79,7 @@ export function configure(state, p, refresh) {
     ),
     row(label(t('Folder', 'Carpeta'), folder), label(t('Scope', 'Ámbito'), scope)),
     tls,
+    transport,
     network(),
     label(t('Password for connection test only', 'Contraseña solo para probar la conexión'), pw),
   )
@@ -121,7 +128,9 @@ export function configure(state, p, refresh) {
   }
   const warning = node('small', 'warning')
   d.content.append(warning)
-  d.content.oninput = () => {
+  d.content.oninput = (e) => {
+    if ([host, port, engine, user, database, tls.controlInput].includes(e.target)) pw.value = ''
+    transport.textContent = transportWarning({ host: host.value, tls: tls.controlInput.checked })
     d.status.textContent = ''
     if (!p || !state.blobs[p.id]) return
     try {
@@ -338,6 +347,7 @@ export function login(state, p, sessionKey, connected) {
   d.content.append(
     node('strong', '', environment(p.env)),
     node('small', '', target(p)),
+    node('small', 'warning', transportWarning(p)),
     saved,
     dbField,
     store,

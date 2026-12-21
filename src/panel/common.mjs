@@ -24,6 +24,13 @@ export const target = (p) =>
   p.port +
   (p.database ? '/' + p.database : '') +
   (p.tls ? ' · TLS' : '')
+export function transportWarning(p) {
+  if (p.tls || ['localhost', '127.0.0.1', '::1'].includes(p.host.toLowerCase())) return ''
+  return t(
+    'TLS is off. Only connect over a trusted private network.',
+    'TLS desactivado. Conéctate solo a través de una red privada de confianza.',
+  )
+}
 export const node = (tag, cls = '', ...children) => {
   const el = document.createElement(tag)
   el.className = cls
@@ -126,6 +133,19 @@ export function init(start, reset) {
     if (mounted) return
     mounted = true
     document.documentElement.lang = /^es/i.test(ctx.locale) ? 'es' : 'en'
+    if (!isSecureContext) {
+      $('#app').append(
+        node(
+          'p',
+          'error',
+          t(
+            'Open Database Tools over HTTPS or localhost.',
+            'Abre Database Tools mediante HTTPS o localhost.',
+          ),
+        ),
+      )
+      return
+    }
     start(ctx)
     let dir = ctx.directory
     host.onDirectory((current) => {

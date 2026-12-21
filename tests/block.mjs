@@ -74,10 +74,22 @@ export async function testBlock(browser, snapshot, stored) {
   assert.equal(requests[0].op, 'query')
   assert.equal(requests[0].query, 'SELECT 2')
   assert.equal(requests[0].profile.engine, 'postgresql')
+  await query.fill('SELECT 3')
+  assert.equal(await frame.locator('#share').count(), 0)
+  await frame.locator('#run').click()
+  await output.waitFor()
+  assert.equal(await page.evaluate(() => window.answers.length), 0)
   await output.fill('2')
   await frame.locator('#share').click()
   await frame.locator('pre').waitFor()
   assert.deepEqual(await page.evaluate(() => window.answers), ['2'])
+  await page.evaluate(() => {
+    document.querySelector('iframe').src = 'query.html?decline'
+  })
+  await frame.locator('#decline').click()
+  await frame.locator('pre').waitFor()
+  assert.equal(await page.evaluate(() => window.requests.length), 2)
+  assert.equal(await page.evaluate(() => window.answers.length), 2)
   await page.evaluate(() => {
     window.changeDirectory = true
     document.querySelector('iframe').src = 'query.html?reopen'

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { endpoint, profile, merge, identity } from '../src/profiles.mjs'
+import { endpoint, profile, merge, identity, suggestEnvironment } from '../src/profiles.mjs'
 import { createVault, unlock, seal, reveal } from '../src/vault.mjs'
 
 test('JDBC parsing retains the address, never the username, password or driver options', () => {
@@ -26,6 +26,14 @@ test('JDBC parsing retains the address, never the username, password or driver o
   assert.throws(() => endpoint('jdbc:mysql://host/$DB$'))
   assert.throws(() => profile({ ...item, name: 'dev\u202eprod' }))
   assert.throws(() => profile({ ...item, engine: ['mariadb'] }))
+})
+test('environment suggestions never enable editing from DNS suffixes', () => {
+  assert.equal(suggestEnvironment('Inventory', 'catalog', 'db.prod01.svc.cluster.local'), 'prod')
+  assert.equal(suggestEnvironment('Inventory@svc.cluster.local', 'catalog', 'svc.cluster.local'), 'other')
+  assert.equal(suggestEnvironment('Dev', 'catalog', 'cluster.local'), 'dev')
+  assert.equal(suggestEnvironment('Dev', 'catalog', 'pre01.intranet'), 'pre')
+  assert.equal(suggestEnvironment('Dev', 'test', 'localhost'), 'other')
+  assert.equal(suggestEnvironment('Reports', 'sample', 'db.test.local'), 'other')
 })
 const item = {
   ...endpoint('jdbc:mariadb://localhost:1036/store'),
