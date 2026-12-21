@@ -1,8 +1,8 @@
 # Database Tools para OpenChamber
 
-[English](README.md) · [Seguridad](#antes-de-conectar) · [Consultas desde el chat](#consultas-desde-una-sesión)
+[English](README.md) · [BigQuery y SSO de Google](#bigquery-y-sso-de-google) · [Seguridad](#antes-de-conectar) · [Consultas desde el chat](#consultas-desde-una-sesión)
 
-Explora MariaDB, MySQL, PostgreSQL y Redis desde la barra lateral de OpenChamber. Puedes importar las conexiones de PhpStorm, trabajar con varias pestañas de consultas y revisar el texto exacto que vas a compartir con una sesión.
+Explora MariaDB, MySQL, PostgreSQL, Redis y BigQuery desde la barra lateral de OpenChamber. Puedes importar las conexiones de PhpStorm, trabajar con varias pestañas de consultas y revisar el texto exacto que vas a compartir con una sesión.
 
 ![Consola SQL y resultados de un inventario ficticio](docs/images/console-es.png)
 
@@ -11,7 +11,7 @@ Explora MariaDB, MySQL, PostgreSQL y Redis desde la barra lateral de OpenChamber
 Utiliza **OpenChamber Web 2.11.1 o posterior** en un servidor de confianza y un contexto seguro del navegador (localhost o HTTPS).
 
 1. Abre **Configuración → Extensiones → Añadir extensión**. Pega `https://github.com/sergioSN/openchamber-database-tools.git` o selecciona el ZIP compilado `openchamber-database-tools.zip`.
-2. Revisa y autoriza el servicio incluido. Ejecuta código en el equipo que aloja OpenChamber y usa su red. El repositorio de Git incluye los archivos compilados.
+2. Revisa y autoriza el servicio incluido. Ejecuta código en el equipo que aloja OpenChamber y usa su red. El repositorio de Git incluye los archivos compilados. La versión 0.2.0 añade un permiso de red para la integración con Google. Revísalo al instalar o actualizar. Puedes usar los otros motores sin iniciar sesión en Google.
 3. Entra en **Páginas → Database Tools**. Elige **Importar desde PhpStorm** o **Nueva conexión**. El importador incluye un ejemplo para probar el flujo sin acceder a ninguna base.
 
 ## Antes de conectar
@@ -40,11 +40,33 @@ El importador admite URL TCP de un solo servidor. Omite motores incompatibles y 
 - La contraseña maestra se queda en el navegador. La contraseña de la base viaja al servicio a través de OpenChamber en cada petición. Confía solo en servidores, navegadores, programas y actualizaciones que controles. Un servidor comprometido puede observar las peticiones. Evita registrar sus cuerpos.
 - Los metadatos de los perfiles se guardan en claro en el almacenamiento de dispositivo de OpenChamber en este navegador. Solo se cifran las contraseñas guardadas. El conjunto ocupa como máximo 64 KiB. Si el almacenamiento no está disponible, los perfiles son temporales y otros paneles no pueden verlos. Un cambio de navegador, servidor o instalación puede impedir el acceso a los datos guardados. Conserva una copia independiente de tus credenciales.
 
+## BigQuery y SSO de Google
+
+**Usa una instancia privada de OpenChamber para un solo usuario.** Todos los perfiles de BigQuery y los navegadores de esa instancia comparten la cuenta de Google vinculada. En un servidor remoto, usa una instancia por persona. Bloquear el panel borra el contenido de la consola y mantiene la integración con Google conectada.
+
+### Configura Google una vez por instalación
+
+1. Activa la API de BigQuery. Como punto de partida, concede [BigQuery Data Viewer](https://docs.cloud.google.com/bigquery/docs/access-control) sobre los conjuntos de datos elegidos y BigQuery Job User sobre el proyecto de facturación. Limita el acceso a vistas, funciones y datos externos. El conjunto de datos elegido se usa por defecto en SQL. Google IAM determina lo que puede leer la cuenta.
+2. En **Configuración → Integraciones → Google BigQuery**, copia el URI de redirección. En [Google Auth Platform](https://console.cloud.google.com/auth/clients), configura la audiencia y crea un cliente OAuth de tipo **Aplicación web**. Registra el URI exacto, incluido el puerto y `/api/guests/database-tools/oauth/callback`. Usa la dirección con la que abres cada instalación en el navegador. En un servidor remoto usa HTTPS. Si hay un proxy inverso, comprueba el dominio y el protocolo que reenvía.
+3. Guarda el ID y el secreto del cliente en los ajustes de la integración de OpenChamber. En **Database Tools → Nueva conexión → BigQuery**, pulsa **Iniciar sesión con Google**. Si usas una cuenta gestionada, Google puede redirigirte al SSO de tu empresa. El administrador podría tener que autorizar la aplicación.
+4. Introduce un nombre y el ID del proyecto de datos. El proyecto de facturación predeterminado es el mismo. Deja vacío el conjunto de datos para explorar los disponibles o introduce su ID. Usa la ubicación correspondiente, como `EU` o `us-central1`, o deja que BigQuery la deduzca. **Probar conexión** comprueba el acceso a los metadatos. Guarda y conecta. Los perfiles de BigQuery se crean manualmente, por separado de la importación de PhpStorm.
+
+OpenChamber gestiona OAuth con PKCE. La extensión solicita `cloud-platform.read-only`, un permiso de lectura que abarca servicios de Google Cloud, y usa el proxy de OpenChamber para `https://bigquery.googleapis.com`. El panel recibe el estado de conexión y los resultados. OpenChamber Web 2.11.1 guarda las credenciales OAuth en un archivo del servidor con permisos solo para el propietario, fuera de la bóveda cifrada de contraseñas de bases de datos. Protege ese directorio y sus copias de seguridad. La extensión no cifra las credenciales OAuth de ese archivo. La integración solicita acceso en línea. Cuando caduque, vuelve a iniciar sesión. Pulsa **Desconectar Google** en un perfil para desconectar todos los perfiles de BigQuery de ese servidor. Para retirar el permiso en Google, revócalo desde tu cuenta de Google.
+
+### Revisa una consulta
+
+- La exploración de conjuntos de datos, tablas, columnas y páginas de tablas físicas usa lecturas de metadatos y datos sin lanzar un trabajo de consulta. Para leer una vista, usa una consulta.
+- Prueba `SELECT 1 AS ok`. **Estimar** envía el SQL a Google para una [simulación](https://docs.cloud.google.com/bigquery/docs/running-queries#dry-run). Comprueba el SQL, el proyecto de facturación, la estimación y el límite. Después pulsa **Confirmar y ejecutar**. Si otro panel cambia la conexión guardada o su límite, vuelve a abrir el panel o la sesión para revisar los ajustes. BigQuery se mantiene en solo lectura incluso en desarrollo y test. Se bloquean algunas sentencias válidas, incluidas las funciones con nombre cualificado.
+- El límite inicial es de **100 MiB por consulta**, ajustable entre 1 y 10.240 MiB por perfil. Si la estimación está incompleta o supera el límite, se detiene la ejecución. El trabajo también envía `maximumBytesBilled`. Los bytes leídos pueden diferir de los facturados. El límite se aplica a una consulta y no cubre el gasto total ni otros cargos. Usa también los [controles de costes de Google Cloud](https://docs.cloud.google.com/bigquery/docs/best-practices-costs).
+- Los resultados muestran la primera página, con un máximo de 100 filas y 200 columnas. En tablas muy anchas, selecciona menos columnas. Si se agota el tiempo, bloqueas el panel o te desconectas, el trabajo puede seguir en curso. Comprueba el historial de BigQuery antes de reintentar.
+
+Si necesitas volver a la versión 0.1.x, elimina antes los perfiles de BigQuery. Las versiones anteriores no pueden cargar espacios de trabajo que incluyen este motor.
+
 ## Explorar y editar
 
-Pulsa una tabla para ver sus datos o el icono de columnas para consultar su estructura. Con **Ctrl/⌘ + Intro** ejecutas la selección o el contenido de la consola. Usa **+** para abrir otra pestaña. Puedes copiar los resultados visibles como JSON o CSV. Las pestañas y los resultados son temporales y se descartan al cambiar de perfil.
+Pulsa una tabla para ver sus datos o el icono de columnas para consultar su estructura. Usa **Ctrl/⌘ + Intro** con una selección o con toda la consola. En BigQuery se solicita una estimación. Usa **+** para abrir otra pestaña. Puedes copiar los resultados visibles como JSON o CSV. Las pestañas y los resultados son temporales y se descartan al cambiar de perfil.
 
-- SQL acepta una única sentencia `SELECT` o `WITH` de lectura, sin comentarios. El filtro es conservador y puede rechazar consultas válidas. Cada lectura usa una transacción de solo lectura. Un filtro de texto no puede garantizar el comportamiento de las funciones o extensiones instaladas. Aplica permisos, tiempos máximos y límites de recursos en el servidor.
+- MariaDB, MySQL y PostgreSQL aceptan una única sentencia `SELECT` o `WITH` de lectura, sin comentarios. El filtro es conservador y puede rechazar consultas válidas. Cada lectura usa una transacción de solo lectura. Un filtro de texto no puede garantizar el comportamiento de las funciones o extensiones instaladas. Aplica permisos, tiempos máximos y límites de recursos en el servidor.
 - En Redis puedes buscar claves con un patrón y pulsar Intro. Se admiten cadenas, hashes, conjuntos, conjuntos ordenados y listas. La consola acepta `PING`, `GET`, `HGET`, `TYPE`, `TTL`, `PTTL`, `STRLEN`, `LLEN`, `HLEN`, `SCARD`, `ZCARD`, `EXISTS` y `XLEN` con argumentos simples separados por espacios. Para leer cadenas se usan `GETRANGE` y `EXISTS`. Se omiten las claves binarias.
 - Se muestran hasta 100 filas, 16.384 caracteres por celda y aproximadamente 1,5 MB de filas. El controlador aún puede recibir valores individuales de gran tamaño. Acota las columnas y filas en origen. El recorrido de claves de Redis puede repetir u omitir elementos si hay cambios concurrentes.
 - Todas las conexiones comienzan en modo de solo lectura. **Permitir edición** solo aparece en **Desarrollo** y **Test** en vistas compatibles. Pulsa una celda que no sea clave primaria o una cadena existente de Redis, revisa el destino y el valor anterior y pulsa **Confirmar cambio**. La consola rechaza la escritura libre. SQL requiere una clave primaria y una tabla transaccional (InnoDB para MariaDB y MySQL). Se bloquea la fila y se comprueba el valor anterior. Redis usa `WATCH` y conserva el TTL. Los disparadores pueden tener efectos adicionales. Si se agota el tiempo, vuelve a cargar los datos antes de reintentar.
@@ -60,7 +82,7 @@ root = Stack([lookup])
 lookup = DatabaseQuery("SELECT 1 AS ok")
 ```
 
-Elige una conexión guardada en el bloque, revisa o modifica la consulta propuesta, introduce las credenciales en el bloque y pulsa **Ejecutar consulta**. El agente no puede elegir el perfil ni iniciar la consulta a través del bloque. Revisa los resultados y elimina datos sensibles o texto no fiable antes de pulsar **Compartir con la sesión**. Se envían hasta 2.000 caracteres a la sesión y a su modelo. También puedes rechazar la petición. La propuesta del agente ya forma parte del chat. Nunca pegues contraseñas en la conversación. El bloque no permite editar la base.
+Elige un perfil guardado en el bloque y revisa o modifica la consulta propuesta. Para BigQuery, vincula Google en el panel, pulsa **Estimar** en el bloque y confirma el coste. Para los demás motores, introduce las credenciales en el bloque y pulsa **Ejecutar consulta**. El agente no puede elegir el perfil ni iniciar la consulta a través del bloque. Revisa los resultados y elimina datos sensibles o texto no fiable antes de pulsar **Compartir con la sesión**. Se envían hasta 2.000 caracteres a la sesión y a su modelo. También puedes rechazar la petición. La propuesta del agente ya forma parte del chat. Nunca pegues contraseñas en la conversación. El bloque no permite editar la base.
 
 ## Desarrollo
 
@@ -82,6 +104,6 @@ pnpm run test:web
 TEST_LOCALE=es WEB=1 pnpm run test:db
 ```
 
-Las pruebas web instalan el ZIP en un perfil aislado. La prueba combinada también consulta y modifica datos desechables desde la interfaz. Para probar el bloque de chat se simula el anfitrión del SDK y se registra el texto exacto que envía, sin contactar con un modelo.
+Las pruebas web instalan el ZIP en un perfil aislado. Un proveedor de prueba simula el consentimiento de Google, el intercambio de tokens y las respuestas de BigQuery. OpenChamber procesa el retorno real de OAuth. Estas pruebas no requieren credenciales de Google y dejan sin verificar los permisos reales, la facturación y el SSO corporativo. La prueba combinada también consulta y modifica datos desechables desde la interfaz. Para probar el bloque de chat se simula el anfitrión del SDK y se registra el texto exacto que envía, sin contactar con un modelo.
 
 [MIT](LICENSE) · [Licencias del software incluido](NOTICE)
