@@ -17,6 +17,8 @@ const service = await build({
   outfile: 'service/main.js',
   target: 'node22',
   platform: 'node',
+  charset: 'ascii',
+  supported: { 'template-literal': false },
   format: 'esm',
   external: ['pg-native'],
   banner: { js: "import {createRequire} from 'node:module'; const require=createRequire(import.meta.url);" },
