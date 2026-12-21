@@ -1,0 +1,77 @@
+{
+  "name": "openchamber-database-tools",
+  "version": "0.1.0",
+  "description": "Browse MariaDB, MySQL, PostgreSQL and Redis in OpenChamber. Import PhpStorm profiles and review session queries.",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "author": "sergioSN",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sergioSN/openchamber-database-tools.git"
+  },
+  "packageManager": "pnpm@12.30.1",
+  "engines": {
+    "node": ">=24.14.0"
+  },
+  "openchamber": {
+    "apiVersion": 1,
+    "engines": {
+      "openchamber": ">=2.11.1"
+    },
+    "id": "database-tools",
+    "name": "Database Tools",
+    "icon": "panel/icon.svg",
+    "contributes": {
+      "panel": {
+        "entry": "panel/index.html"
+      },
+      "page": true,
+      "service": {
+        "entry": "service/main.js",
+        "runtime": "host",
+        "permissions": {}
+      },
+      "blocks": [
+        {
+          "name": "DatabaseQuery",
+          "description": "Propose one read-only SELECT or Redis read. The user chooses the connection, runs it and reviews what to share.",
+          "args": [
+            "query"
+          ],
+          "answers": true,
+          "entry": "panel/query.html",
+          "height": 405
+        }
+      ],
+      "capabilities": []
+    }
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node --test --test-isolation=none tests/*.test.mjs",
+    "check": "node scripts/check.mjs",
+    "bundle": "pnpm test && pnpm run build && pnpm run check && node scripts/bundle.mjs",
+    "test:db": "bash tests/databases.sh",
+    "test:web": "pnpm run bundle && node tests/web.mjs",
+    "lint": "prettier --check src scripts tests panel package.json",
+    "format": "prettier --write src scripts tests panel package.json"
+  },
+  "devDependencies": {
+    "@codemirror/autocomplete": "6.20.4",
+    "@codemirror/commands": "6.11.2",
+    "@codemirror/lang-sql": "6.10.0",
+    "@codemirror/language": "6.13.1",
+    "@codemirror/state": "6.7.6",
+    "@codemirror/view": "6.44.3",
+    "@lezer/highlight": "1.2.5",
+    "@openchamber/sdk": "2.11.1",
+    "esbuild": "0.28.2",
+    "fflate": "0.8.4",
+    "ioredis": "6.2.0",
+    "mysql2": "3.27.0",
+    "pg": "8.23.1",
+    "playwright-core": "1.66.1",
+    "prettier": "3.10.3"
+  }
+}

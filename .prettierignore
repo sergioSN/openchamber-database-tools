@@ -1,0 +1,6 @@
+dist/
+node_modules/
+panel/main.js
+service/main.js
+pnpm-lock.yaml
+NOTICE
