@@ -19,11 +19,23 @@ export function redisRead(text) {
   const [command, ...args] = text.trim().split(/\s+/),
     cmd = command.toUpperCase()
   requireThat(
-    cmd === 'HGET'
-      ? args.length === 2
-      : ['GET', 'TYPE', 'TTL', 'PTTL', 'STRLEN', 'LLEN', 'HLEN', 'SCARD', 'ZCARD', 'EXISTS', 'XLEN'].includes(
-          cmd,
-        ) && args.length === 1,
+    cmd === 'PING'
+      ? args.length === 0
+      : cmd === 'HGET'
+        ? args.length === 2
+        : [
+            'GET',
+            'TYPE',
+            'TTL',
+            'PTTL',
+            'STRLEN',
+            'LLEN',
+            'HLEN',
+            'SCARD',
+            'ZCARD',
+            'EXISTS',
+            'XLEN',
+          ].includes(cmd) && args.length === 1,
     'unsafe',
   )
   return [cmd, ...args]

@@ -1,0 +1,191 @@
+import { connectHost } from '@openchamber/sdk'
+import { applyHostReady } from '@openchamber/sdk/ui'
+import { profile, identity } from '../profiles.mjs'
+import { unlock, reveal } from '../vault.mjs'
+
+export const host = connectHost()
+export const $ = (s) => document.querySelector(s)
+export const t = (en, es) => (document.documentElement.lang === 'es' ? es : en)
+export const engines = { mariadb: 'MariaDB', mysql: 'MySQL', postgresql: 'PostgreSQL', redis: 'Redis' }
+export const environment = (id) =>
+  ({
+    dev: t('Development', 'Desarrollo'),
+    test: 'Test',
+    pre: t('Pre-production', 'Preproducción'),
+    prod: t('Production', 'Producción'),
+    other: t('Unclassified', 'Sin clasificar'),
+  })[id]
+export const target = (p) =>
+  engines[p.engine] +
+  ' · ' +
+  (p.user ? p.user + '@' : '') +
+  (p.host.includes(':') ? '[' + p.host + ']' : p.host) +
+  ':' +
+  p.port +
+  (p.database ? '/' + p.database : '') +
+  (p.tls ? ' · TLS' : '')
+export const node = (tag, cls = '', ...children) => {
+  const el = document.createElement(tag)
+  el.className = cls
+  el.append(...children)
+  return el
+}
+export const row = (...children) => node('div', 'row', ...children)
+export const label = (title, control) => node('label', 'field', title, control)
+export const input = (value = '', type = 'text', hint = '') =>
+  Object.assign(node('input'), { type, value, placeholder: hint, autocomplete: 'off', spellcheck: false })
+export const option = (value, text) => Object.assign(node('option', '', text), { value })
+export function select(items, value) {
+  const el = node('select', '', ...items.map(([v, title]) => option(v, title)))
+  if (value !== undefined) el.value = value
+  return el
+}
+export function button(text, action, style = '', id = '') {
+  const el = node('button', style, text)
+  el.type = 'button'
+  el.id = id
+  el.onclick = action
+  return el
+}
+export const secretInput = () =>
+  Object.assign(input('', 'password'), { autocomplete: 'new-password', maxLength: 4096 })
+export const message = (e) =>
+  ({
+    invalid: t(
+      'Check the host, port, user, database and field lengths.',
+      'Comprueba servidor, puerto, usuario, base y longitud de los campos.',
+    ),
+    xml: t(
+      'Choose valid PhpStorm XML files up to 4 MB, without DTDs or entities.',
+      'Elige archivos XML válidos de PhpStorm de hasta 4 MB, sin DTD ni entidades.',
+    ),
+    connect: t(
+      'Connection failed. Check the host, port, VPN, TLS and credentials.',
+      'Falló la conexión. Revisa servidor, puerto, VPN, TLS y credenciales.',
+    ),
+    credentials: t(
+      'Access denied. Check the database user and password.',
+      'Acceso denegado. Revisa usuario y contraseña.',
+    ),
+    timeout: t(
+      'Timed out. Check the connection and narrow your query.',
+      'Tiempo agotado. Comprueba la red y acota la consulta.',
+    ),
+    vault: t(
+      'Cannot unlock. Check your master password and saved connection.',
+      'No se pudo abrir la bóveda. Revisa la contraseña maestra y la conexión.',
+    ),
+    master: t(
+      'Use at least 12 characters and repeat the same master password.',
+      'Usa al menos 12 caracteres y repite la misma contraseña maestra.',
+    ),
+    storage: t(
+      'Could not save on this device. Reopen Database Tools before retrying.',
+      'No se pudo guardar en el dispositivo. Vuelve a abrir Database Tools antes de reintentar.',
+    ),
+    host: t('Invalid server address.', 'Dirección del servidor no válida.'),
+    service: t(
+      'Check the service permission in OpenChamber and use HTTPS or localhost.',
+      'Revisa el permiso del servicio en OpenChamber y usa HTTPS o localhost.',
+    ),
+    unsafe: t(
+      'Use a single read-only SELECT without comments, or a supported Redis read.',
+      'Usa un único SELECT de lectura sin comentarios o un comando de lectura de Redis compatible.',
+    ),
+    stale: t(
+      'This value changed. Reload the data before editing.',
+      'El valor ha cambiado. Recarga los datos antes de editar.',
+    ),
+    readonly: t('Editing this value is disabled.', 'La edición de este valor está desactivada.'),
+    unsupported: t(
+      'Unsupported value type or missing key.',
+      'Tipo de valor no compatible o clave inexistente.',
+    ),
+    busy: t('Service busy. Try again.', 'Servicio ocupado. Vuelve a intentarlo.'),
+    answer: t(
+      'Could not send this answer. Check the session.',
+      'No se pudo enviar la respuesta. Revisa la sesión.',
+    ),
+  })[e?.message] ||
+  t(
+    'Operation failed. Check syntax, object names and database permissions.',
+    'Falló la operación. Revisa la sintaxis, los nombres y los permisos de la base.',
+  )
+export function init(start, reset) {
+  let mounted = false
+  host.onReady((ctx) => {
+    applyHostReady(ctx, document.documentElement)
+    if (mounted) return
+    mounted = true
+    document.documentElement.lang = /^es/i.test(ctx.locale) ? 'es' : 'en'
+    start(ctx)
+    let dir = ctx.directory
+    host.onDirectory((current) => {
+      if (dir !== current) {
+        dir = current
+        reset()
+      }
+    })
+  })
+}
+
+const device = { scope: 'device' },
+  storeKey = 'workspace-v1'
+export async function workspace(ctx) {
+  const state = {
+    profiles: [],
+    blobs: {},
+    directory: ctx.directory || '',
+    device: !!ctx.features?.deviceStorage,
+  }
+  const read = () => host.storage.get(storeKey, device)
+  let previous
+  if (state.device)
+    try {
+      previous = await read()
+      if (previous) {
+        state.profiles = previous.profiles.map(profile)
+        state.blobs = previous.blobs || {}
+        state.header = previous.header
+      }
+    } catch {
+      state.device = false
+      state.profiles = []
+    }
+  state.visible = () => state.profiles.filter((p) => !p.scope || p.scope === state.directory)
+  state.save = async (profiles, blobs = state.blobs, header = state.header) => {
+    const next = { profiles, blobs, header: header ?? null }
+    if (state.device)
+      try {
+        if (JSON.stringify(previous) !== JSON.stringify(await read())) throw Error()
+        await host.storage.set(storeKey, next, device)
+        previous = next
+      } catch {
+        throw Error('storage')
+      }
+    Object.assign(state, next)
+  }
+  return state
+}
+export async function passwordFromVault(state, p, pass, key) {
+  try {
+    const unlocked = key || (await unlock(state.header, pass))
+    return { key: unlocked, password: await reveal(unlocked, identity(p), state.blobs[p.id]) }
+  } catch {
+    throw Error('vault')
+  }
+}
+export async function request(profile, password, action) {
+  if (!isSecureContext) throw Error('service')
+  const body = JSON.stringify({ ...action, profile, password })
+  if (new TextEncoder().encode(body).length > 64000) throw Error('invalid')
+  let data
+  try {
+    const result = await host.serviceRequest({ method: 'POST', path: '/run', body })
+    data = JSON.parse(result.body)
+  } catch {
+    throw Error('service')
+  }
+  if (data.error) throw Error(data.error)
+  return data
+}

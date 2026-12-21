@@ -4,3 +4,4 @@ panel/main.js
 service/main.js
 pnpm-lock.yaml
 NOTICE
+panel/query.js
