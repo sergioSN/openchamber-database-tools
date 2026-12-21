@@ -21,7 +21,11 @@ test('JDBC parsing retains the address, never the username, password or driver o
   assert.equal(endpoint('jdbc:redis://cache:6379/2').database, '2')
   assert.throws(() => endpoint('jdbc:sqlite:///etc/passwd'))
   assert.throws(() => endpoint('jdbc:mysql://a,b/app'))
+  for (const tail of ['db;password=marker', 'db%3Bpassword%3Dmarker', 'db%26user%3Dmarker', 'db%00hidden'])
+    assert.throws(() => endpoint('jdbc:mysql://localhost/' + tail))
   assert.throws(() => endpoint('jdbc:mysql://host/$DB$'))
+  assert.throws(() => profile({ ...item, name: 'dev\u202eprod' }))
+  assert.throws(() => profile({ ...item, engine: ['mariadb'] }))
 })
 const item = {
   ...endpoint('jdbc:mariadb://localhost:1036/store'),

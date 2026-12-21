@@ -135,12 +135,30 @@ try {
     })
   }
   await frame.locator('#app.layout').waitFor()
+  await page.locator('[data-sonner-toast]').first().waitFor({ state: 'hidden' })
   await shot('welcome')
   console.log(
     'Storage',
     await frame.evaluate(() => [isSecureContext, !!crypto.subtle, window.snapshot?.features?.deviceStorage]),
   )
-  await click('import')
+  await click('start-import')
+  await frame.locator('dialog summary').click()
+  const xmlInput = frame.locator('dialog textarea')
+  await xmlInput.fill(
+    '<data-sources>' +
+      Array.from(
+        { length: 350 },
+        (_, i) =>
+          '<data-source name="Sample ' +
+          i +
+          '"><jdbc-url>jdbc:postgresql://localhost:5432/analytics</jdbc-url></data-source>',
+      ).join('') +
+      '</data-sources>',
+  )
+  await click('import-save')
+  await frame.getByText(/64 KiB/).waitFor()
+  await xmlInput.fill('')
+  await frame.locator('dialog summary').click()
   const port = process.env.DB_MARIA || '1036'
   const xml = (s) => Buffer.from('<data-sources>' + s + '</data-sources>')
   await frame.locator('#files').setInputFiles([
@@ -151,6 +169,7 @@ try {
  <data-source name="Inventory · Dev" uuid="a"><jdbc-url>jdbc:mariadb://127.0.0.1:${port}/sample?password=xml-secret</jdbc-url><password>xml-secret</password><group-name>Docker</group-name></data-source>
  <data-source name="Analytics · Test"><jdbc-url>jdbc:postgresql://localhost:5432/analytics</jdbc-url></data-source>
  <data-source name="Cache · Dev"><jdbc-url>jdbc:redis://localhost:6379/0</jdbc-url></data-source>
+ <data-source name="Unsafe"><jdbc-url>jdbc:mariadb://localhost/sample%3Bpassword%3Dxml-secret</jdbc-url></data-source>
  <data-source name="Unknown"><jdbc-url>jdbc:sqlite://example</jdbc-url></data-source>
  <data-source name="Tunnel"><jdbc-url>jdbc:mysql://localhost/users</jdbc-url><ssh-config enabled="true"/></data-source>`),
     },
@@ -185,14 +204,27 @@ try {
     const disk = JSON.stringify(await stored())
     assert(!disk.includes(process.env.DB_TEST_PASS) && !disk.includes(master) && disk.includes('"iv"'))
     await frame.locator('.view').first().waitFor()
-    await frame.locator('.view').first().click()
-    await frame.locator('td').getByText("What's new?", { exact: true }).waitFor()
+    await frame.locator('.view').filter({ hasText: 'orders' }).click()
+    await frame.getByText("What's new?", { exact: true }).waitFor()
     assert.equal(await frame.locator('#editing').isChecked(), false)
     await frame.locator('#editing').check()
     await frame.getByText('Trial', { exact: true }).click()
     await frame.locator('dialog textarea').fill('Revised')
     await click('confirm')
     await frame.getByText('Revised', { exact: true }).waitFor()
+    // Remove the last vault entry without first locking, cancel, then re-create it.
+    await frame.locator('.source').nth(1).click()
+    await frame.locator('.source').first().click()
+    await click('open')
+    await frame.getByText(/Forget password|Olvidar contraseña/).click()
+    await frame.locator('#password:visible').waitFor()
+    await page.keyboard.press('Escape')
+    await click('open')
+    await frame.locator('#remember').check()
+    await frame.locator('#password').fill(process.env.DB_TEST_PASS)
+    await frame.locator('#master').fill(master)
+    await frame.locator('#repeat').fill(master)
+    await click('connect')
     await click('disconnect')
     await frame.locator('.source').first().click()
     await click('open')
@@ -203,9 +235,16 @@ try {
     await page.keyboard.insertText('SELECT id, label, note\nFROM orders\nORDER BY id;')
     await page.keyboard.press('Control+Enter')
     await frame.getByText('Revised', { exact: true }).waitFor()
+    await frame.locator('.cm-content').click()
+    await page.keyboard.press('Control+a')
+    await page.keyboard.insertText(
+      'SELECT sku, product, category, stock, price\nFROM products\nORDER BY stock DESC;',
+    )
+    await click('run')
+    await frame.getByText('Fountain pen', { exact: true }).waitFor()
     await shot('console')
     await click('copy')
-    assert((await frame.locator('dialog textarea').inputValue()).includes('Revised'))
+    assert((await frame.locator('dialog textarea').inputValue()).includes('Sketchbook'))
     await page.keyboard.press('Escape')
     await click('new-tab')
     assert.equal(await frame.locator('.tab').count(), 2)

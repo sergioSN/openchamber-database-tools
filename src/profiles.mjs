@@ -1,12 +1,13 @@
 export const engines = { mariadb: 3306, mysql: 3306, postgresql: 5432, redis: 6379 }
 export const environments = ['dev', 'test', 'pre', 'prod', 'other']
 function field(value, max = 160) {
-  if (typeof value !== 'string' || value.length > max || /[\0-\x1f\x7f]/.test(value)) throw Error('invalid')
+  if (typeof value !== 'string' || value.length > max || /[\0-\x1f\x7f\p{Bidi_Control}]/u.test(value))
+    throw Error('invalid')
   return value.trim()
 }
 export function profile(raw) {
   const { engine } = raw
-  if (!Object.hasOwn(engines, engine)) throw Error('engine')
+  if (typeof engine !== 'string' || !Object.hasOwn(engines, engine)) throw Error('engine')
   const host = field(raw.host, 253).replace(/^\[(.+)\]$/, '$1')
   if (host.includes(':')) {
     if (!/^[\da-f:.]+$/i.test(host)) throw Error('host')
@@ -44,7 +45,7 @@ export function endpoint(raw) {
     kind = url.protocol.slice(0, -1)
   const engine = kind === 'rediss' ? 'redis' : kind === 'postgres' ? 'postgresql' : kind
   const database = decodeURIComponent(url.pathname.replace(/^\//, '')) || (engine === 'redis' ? '0' : '')
-  if (/[/\\$?#@]/.test(database) || url.hash) throw Error('invalid')
+  if (/[/\\$?#@;=&%\x00-\x1f\x7f]/.test(database) || url.hash) throw Error('invalid')
   const tls =
     kind === 'rediss' ||
     Array.from(url.searchParams).some(
@@ -106,8 +107,14 @@ export function importSources(xmlFiles, scope = '') {
       source.url = read('jdbc-url') || source.url
       source.user = read('user-name') || read('username') || source.user
       source.folder = read('group-name') || source.folder
-      if (node.querySelector('ssl-config[enabled="true"], ssl-config > enabled')) source.tls = true
-      if (node.querySelector('ssh-config[enabled="true"], ssh-config > enabled')) source.tunnel = true
+      const enabled = (key) => {
+        const el = node.querySelector(key)
+        return [el?.getAttribute('enabled'), el?.querySelector('enabled')?.textContent].some((v) =>
+          /^(true|1|yes)$/i.test(v?.trim()),
+        )
+      }
+      if (enabled('ssl-config')) source.tls = true
+      if (enabled('ssh-config') || enabled('ssh-tunnel')) source.tunnel = true
       sources.set(key, source)
     }
   }
@@ -126,7 +133,7 @@ export function importSources(xmlFiles, scope = '') {
           user: s.user,
           folder: s.folder,
           scope,
-          env: environment(name + ' ' + address.database),
+          env: environment(name + ' ' + address.database + ' ' + address.host),
         }),
       )
     } catch {

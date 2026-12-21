@@ -18,7 +18,8 @@ import {
 } from './common.mjs'
 
 const root = $('#app')
-let current,
+let changed = false,
+  current,
   revision = 0
 function clear() {
   revision++
@@ -31,7 +32,9 @@ function answer(text) {
 init(
   async (ctx) => {
     const state = await workspace(ctx)
+    if (changed) return
     host.onBlock((call) => {
+      if (changed) return
       if (call.name !== 'DatabaseQuery') return
       if (call.answered !== null) return answer(call.answered)
       if (current === call.args.query) return
@@ -43,6 +46,7 @@ init(
     ).observe(root)
   },
   () => {
+    changed = true
     clear()
     root.textContent = t(
       'Project changed. Reopen this session.',

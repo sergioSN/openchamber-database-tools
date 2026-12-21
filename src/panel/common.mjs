@@ -55,6 +55,14 @@ export const message = (e) =>
       'Check the host, port, user, database and field lengths.',
       'Comprueba servidor, puerto, usuario, base y longitud de los campos.',
     ),
+    capacity: t(
+      'Device limit of 64 KiB reached. Select fewer profiles or remove unused connections.',
+      'Límite de 64 KiB en el dispositivo. Selecciona menos perfiles o elimina conexiones que no uses.',
+    ),
+    tls: t(
+      'This account requires a trusted TLS connection.',
+      'Esta cuenta requiere una conexión TLS de confianza.',
+    ),
     xml: t(
       'Choose valid PhpStorm XML files up to 4 MB, without DTDs or entities.',
       'Elige archivos XML válidos de PhpStorm de hasta 4 MB, sin DTD ni entidades.',
@@ -154,7 +162,9 @@ export async function workspace(ctx) {
     }
   state.visible = () => state.profiles.filter((p) => !p.scope || p.scope === state.directory)
   state.save = async (profiles, blobs = state.blobs, header = state.header) => {
-    const next = { profiles, blobs, header: header ?? null }
+    const next = { profiles, blobs, header: Object.keys(blobs).length ? header : null }
+    if (Object.keys(blobs).length && !next.header) throw Error('vault')
+    if (state.device && new TextEncoder().encode(JSON.stringify(next)).length > 65536) throw Error('capacity')
     if (state.device)
       try {
         if (JSON.stringify(previous) !== JSON.stringify(await read())) throw Error()

@@ -351,6 +351,7 @@ button.source svg,
   color: var(--warn);
 }
 .badge {
+  flex: none;
   font-size: 11px;
   font-weight: 600;
   white-space: nowrap;
@@ -769,7 +770,7 @@ pre {
 .query small {
   font-size: 11px;
 }
-@media (max-width: 720px) {
+@media (max-width: 640px) {
   .layout.with-rail {
     grid-template-columns: 1fr;
   }
@@ -835,5 +836,11 @@ pre {
   }
   .center {
     padding: 16px;
+  }
+}
+
+@media (min-width: 641px) {
+  .narrow-only {
+    display: none;
   }
 }

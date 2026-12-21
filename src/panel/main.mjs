@@ -28,7 +28,7 @@ let state,
   idle,
   revision = 0
 let rail, work, sources, objects, search
-const narrow = () => window.matchMedia('(max-width: 720px)').matches
+const narrow = () => window.matchMedia('(max-width: 640px)').matches
 const badge = (p) => node('span', 'badge ' + p.env, environment(p.env))
 const add = () => configure(state, null, show)
 const importProfiles = () => importDialog(state, show)
@@ -76,6 +76,7 @@ function show(p, pass) {
   revision++
   consoleView?.close()
   consoleView = null
+  if (!state.header) sessionKey = null
   active = p
   password = pass
   root.className = 'layout'
@@ -92,6 +93,14 @@ function show(p, pass) {
     space(),
     tool('import', titleImport(), importProfiles, false, '', 'import'),
     tool('plus', titleAdd(), add, false, '', 'add'),
+    tool(
+      'close',
+      t('Hide connections', 'Ocultar conexiones'),
+      () => root.classList.remove('with-rail'),
+      false,
+      'narrow-only',
+      'hide-rail',
+    ),
   )
   rail = node(
     'aside',
@@ -297,7 +306,7 @@ function welcome() {
 function details(p) {
   const open = () => {
     const v = revision
-    login(state, p, sessionKey, (pass, key) => {
+    login(state, p, state.header ? sessionKey : null, (pass, key) => {
       if (v !== revision) return
       sessionKey = key
       show(p, pass)
@@ -451,6 +460,14 @@ function connected(p) {
           )
         list.append(item)
       }
+      if (data.clipped || (redis && data.more))
+        list.append(
+          node(
+            'small',
+            'warning',
+            t('Some keys were omitted. Narrow the pattern.', 'Se han omitido claves. Acota el patrón.'),
+          ),
+        )
       if (!data.rows.length) list.append(node('p', 'blank', t('No objects found', 'No hay objetos')))
       if (!redis) filter.oninput()
       if (page || cursor !== '0') pager.append(button(t('Back', 'Volver'), () => tree(Math.max(0, page - 1))))

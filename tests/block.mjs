@@ -33,7 +33,10 @@ export async function testBlock(browser, snapshot, stored) {
               },
             },
           })
-        if (type === 'storage') return done({ op: 'get', storage: true, found: true, value: stored })
+        if (type === 'storage') {
+          if (window.changeDirectory) send({ type: 'directory', payload: { directory: '/another-project' } })
+          return done({ op: 'get', storage: true, found: true, value: stored })
+        }
         if (type === 'service-request') {
           window.requests.push(JSON.parse(payload.body))
           return done({
@@ -75,6 +78,12 @@ export async function testBlock(browser, snapshot, stored) {
   await frame.locator('#share').click()
   await frame.locator('pre').waitFor()
   assert.deepEqual(await page.evaluate(() => window.answers), ['2'])
+  await page.evaluate(() => {
+    window.changeDirectory = true
+    document.querySelector('iframe').src = 'query.html?reopen'
+  })
+  await frame.getByText(/Project changed|El proyecto ha cambiado/).waitFor()
+  assert.equal(await frame.locator('#connection').count(), 0)
   await page.close()
   console.log('Verified DatabaseQuery with a simulated SDK parent')
 }
