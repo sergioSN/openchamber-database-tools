@@ -1,6 +1,6 @@
 import mysql from 'mysql2'
 import pg from 'pg'
-import { allowEdit, grid, requireThat, select } from './policy.mjs'
+import { allowEdit, collect, grid, requireThat } from './policy.mjs'
 
 const scalar = (x) => typeof x === 'string' && x.length <= 16384 && !x.includes('\0')
 function quote(id, pgMode) {
@@ -46,7 +46,11 @@ async function connect(p, password, isPG, signal) {
       close,
       async read(text) {
         await run('DECLARE oc_result NO SCROLL CURSOR FOR ' + text)
-        return run('FETCH 101 FROM oc_result')
+        const page = collect()
+        for (;;) {
+          const { columns, rows } = await run('FETCH 8 FROM oc_result')
+          if (!rows.every(page.add) || rows.length < 8) return page.finish(columns)
+        }
       },
     }
   }
@@ -83,16 +87,15 @@ async function connect(p, password, isPG, signal) {
     async read(text) {
       // A user LIMIT can override sql_select_limit. Stop reading after the first page.
       const result = raw.query(text),
-        rows = []
+        page = collect()
       let columns
       result.on('fields', (fields) => {
         columns = fields.map((f) => f.name)
       })
-      for await (const row of result.stream()) {
-        rows.push(row)
-        if (rows.length === 101) break
+      for await (const row of result.stream({ highWaterMark: 1 })) {
+        if (!page.add(row)) break
       }
-      return { columns, rows }
+      return page.finish(columns)
     },
   }
 }
@@ -113,8 +116,7 @@ async function operate(p, r, db, pgMode) {
   if (edit) allowEdit(p, r)
   await run(edit ? 'START TRANSACTION' : 'START TRANSACTION READ ONLY')
   if (r.op === 'query') {
-    const { columns, rows } = await db.read(select(r.query))
-    return grid(columns, rows)
+    return db.read(r.query)
   }
   const offset = r.page ?? 0
   requireThat(Number.isSafeInteger(offset) && offset >= 0 && offset <= 100000)
@@ -155,10 +157,10 @@ async function operate(p, r, db, pgMode) {
   )
   const pk = keys.map(([column]) => column)
   if (!edit) {
-    const { rows, columns } = await run(
+    const page = await db.read(
       'SELECT * FROM ' + target + (pk.length ? ' ORDER BY ' + pk.map(q).join(',') : '') + limit,
     )
-    return { ...grid(columns, rows), pk }
+    return { ...page, pk }
   }
   requireThat(
     pk.length && r.pk && pk.every((k) => Object.hasOwn(r.pk, k) && scalar(r.pk[k])) && !pk.includes(r.column),

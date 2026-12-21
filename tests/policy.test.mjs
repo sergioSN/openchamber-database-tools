@@ -10,6 +10,10 @@ test('read-only consoles refuse additional statements and side effects', () => {
     'SELECT 1 INTO OUTFILE "/tmp/test"',
     'WITH a AS (delete from x returning *) select * from a',
     'SELECT pg_sleep(2)',
+    'SELECT \u202e1',
+    'SELECT CURRENT_USER; SELECT 1',
+    'SELECT 1 INTO DUMPFILE "ignored"',
+    'SELECT LOAD_FILE("ignored")',
     'SELECT /*!40100 1 */',
     'SELECT 1 FOR UPDATE',
     'select get_lock("x",2)',
@@ -18,7 +22,7 @@ test('read-only consoles refuse additional statements and side effects', () => {
   ])
     assert.throws(() => select(sql), sql)
   assert.deepEqual(redisRead('get counter'), ['GET', 'counter'])
-  for (const cmd of ['SET a 1', 'FLUSHALL', 'GET a\nSET a b', 'KEYS *', 'EVAL foo'])
+  for (const cmd of ['SET a 1', 'GET \u202ecounter', 'FLUSHALL', 'GET a\nSET a b', 'KEYS *', 'EVAL foo'])
     assert.throws(() => redisRead(cmd))
 })
 test('write policy needs both explicit confirmations and a non-production profile', () => {

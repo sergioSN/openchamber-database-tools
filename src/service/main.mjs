@@ -2,7 +2,7 @@ import { createServer } from 'node:http'
 import { profile } from '../profiles.mjs'
 import { redis } from './redis.mjs'
 import { sql } from './sql.mjs'
-import { allowEdit, requireThat } from './policy.mjs'
+import { allowEdit, requireThat, select, redisRead } from './policy.mjs'
 
 const { OPENCHAMBER_SERVICE_PORT: port, OPENCHAMBER_SERVICE_TOKEN: token } = process.env
 if (!token || !port) throw Error('Missing host configuration')
@@ -33,6 +33,8 @@ const server = createServer(async (req, res) => {
     requireThat(typeof r.password === 'string' && r.password.length <= 4096)
     requireThat(['test', 'objects', 'columns', 'table', 'value', 'keys', 'query', 'edit'].includes(r.op))
     if (r.op === 'edit') allowEdit(p, r)
+    // Refuse invalid statements before initiating the connection.
+    if (r.op === 'query') r.query = p.engine === 'redis' ? redisRead(r.query) : select(r.query)
     controller.signal.throwIfAborted()
     const result = await (p.engine === 'redis' ? redis : sql)(p, r.password, r, controller.signal)
     send(200, result)
@@ -42,14 +44,16 @@ const server = createServer(async (req, res) => {
       ? 'timeout'
       : safe.includes(e.message)
         ? e.message
-        : ['ER_ACCESS_DENIED_ERROR', '28P01', '28000'].includes(e.code)
-          ? 'credentials'
-          : /timeout/i.test(e.message)
-            ? 'timeout'
-            : /^(ECONN|ENOTFOUND|EHOST|ETIMEDOUT|EAI_|ERR_TLS|CERT_|SELF_SIGNED)/.test(e.code) ||
-                /WRONGPASS|NOAUTH/.test(e.message)
-              ? 'connect'
-              : 'query'
+        : e.code === 'PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED'
+          ? 'tls'
+          : ['ER_ACCESS_DENIED_ERROR', '28P01', '28000'].includes(e.code)
+            ? 'credentials'
+            : /timeout/i.test(e.message)
+              ? 'timeout'
+              : /^(ECONN|ENOTFOUND|EHOST|ETIMEDOUT|EAI_|ERR_TLS|CERT_|SELF_SIGNED)/.test(e.code) ||
+                  /WRONGPASS|NOAUTH/.test(e.message)
+                ? 'connect'
+                : 'query'
     send(400, { error: code })
   } finally {
     clearTimeout(timer)
