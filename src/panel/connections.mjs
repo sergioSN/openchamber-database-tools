@@ -209,7 +209,7 @@ export function importDialog(state, refresh) {
     () => {
       file.value = ''
       paste.value =
-        '<data-sources><data-source name="Catalog · Dev"><jdbc-url>jdbc:mariadb://localhost:1036/catalog</jdbc-url><group-name>Docker</group-name></data-source><data-source name="Reporting · Test"><jdbc-url>jdbc:postgresql://localhost:5432/reports</jdbc-url></data-source><data-source name="Cache · Dev"><jdbc-url>jdbc:redis://localhost:6379/0</jdbc-url></data-source></data-sources>'
+        '<data-sources><data-source name="Catalog · Dev"><jdbc-url>jdbc:mariadb://catalog.example.invalid:13306/catalog</jdbc-url><group-name>Docker</group-name></data-source><data-source name="Reporting · Test"><jdbc-url>jdbc:postgresql://reports.example.invalid:5432/reports</jdbc-url></data-source><data-source name="Cache · Dev"><jdbc-url>jdbc:redis://cache.example.invalid:6379/0</jdbc-url></data-source></data-sources>'
       parse()
     },
     'quiet',

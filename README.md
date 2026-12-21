@@ -20,7 +20,7 @@ Use **OpenChamber Web 2.11.1 or later** with a trusted host and a secure browser
 
 | Where OpenChamber runs | What to check |
 | --- | --- |
-| WSL or macOS with Docker | Use a published host port, for example `127.0.0.1:1036` for a container exposing port 3306. Check reachability from WSL. Inside a container, localhost belongs to that container. |
+| WSL or macOS with Docker | Use a published host port, for example `127.0.0.1:13306` for a container exposing port 3306. Check reachability from WSL. Inside a container, localhost belongs to that container. |
 | An intranet via VPN | Check DNS and routing **from the OpenChamber host**. A VPN on the browser device alone may be insufficient. |
 | A remote server | Use an authenticated HTTPS deployment. Its localhost points to the remote host. Use a private route or a tunnel you manage. Avoid exposing a database port to the internet. |
 

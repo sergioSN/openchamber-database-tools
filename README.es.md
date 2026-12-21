@@ -20,7 +20,7 @@ Utiliza **OpenChamber Web 2.11.1 o posterior** en un servidor de confianza y un 
 
 | Dónde ejecutas OpenChamber | Qué conviene comprobar |
 | --- | --- |
-| WSL o macOS con Docker | Usa el puerto publicado en el equipo. Por ejemplo, `127.0.0.1:1036` para un contenedor que expone el 3306. Verifica que WSL alcance ese puerto. Dentro de un contenedor, localhost pertenece al propio contenedor. |
+| WSL o macOS con Docker | Usa el puerto publicado en el equipo. Por ejemplo, `127.0.0.1:13306` para un contenedor que expone el 3306. Verifica que WSL alcance ese puerto. Dentro de un contenedor, localhost pertenece al propio contenedor. |
 | Intranet por VPN | Comprueba el DNS y las rutas **desde el equipo donde se ejecuta OpenChamber**. La VPN del dispositivo donde tienes el navegador puede ser insuficiente. |
 | Servidor remoto | Accede por HTTPS con autenticación. Su localhost apunta al servidor remoto. Configura una ruta privada o un túnel bajo tu control. Evita exponer el puerto de la base a internet. |
 

@@ -142,6 +142,11 @@ try {
     await frame.evaluate(() => [isSecureContext, !!crypto.subtle, window.snapshot?.features?.deviceStorage]),
   )
   await click('start-import')
+  await click('example')
+  await frame.locator('.preview label').first().waitFor()
+  const samples = await frame.locator('.preview label').allInnerTexts()
+  assert.equal(samples.length, 3)
+  assert.ok(samples.every((s) => s.includes('.example.invalid:')))
   await frame.locator('dialog summary').click()
   const xmlInput = frame.locator('dialog textarea')
   await xmlInput.fill(
@@ -159,7 +164,7 @@ try {
   await frame.getByText(/64 KiB/).waitFor()
   await xmlInput.fill('')
   await frame.locator('dialog summary').click()
-  const port = process.env.DB_MARIA || '1036'
+  const port = process.env.DB_MARIA || '13306'
   const xml = (s) => Buffer.from('<data-sources>' + s + '</data-sources>')
   await frame.locator('#files').setInputFiles([
     {

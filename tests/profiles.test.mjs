@@ -4,10 +4,10 @@ import { endpoint, profile, merge, identity, suggestEnvironment } from '../src/p
 import { createVault, unlock, seal, reveal } from '../src/vault.mjs'
 
 test('JDBC parsing retains the address, never the username, password or driver options', () => {
-  assert.deepEqual(endpoint('jdbc:mariadb://n:secret@localhost:1036/store?password=test'), {
+  assert.deepEqual(endpoint('jdbc:mariadb://n:secret@localhost:13306/store?password=test'), {
     engine: 'mariadb',
     host: 'localhost',
-    port: 1036,
+    port: 13306,
     database: 'store',
     tls: false,
   })
@@ -31,12 +31,12 @@ test('environment suggestions never enable editing from DNS suffixes', () => {
   assert.equal(suggestEnvironment('Inventory', 'catalog', 'db.prod01.svc.cluster.local'), 'prod')
   assert.equal(suggestEnvironment('Inventory@svc.cluster.local', 'catalog', 'svc.cluster.local'), 'other')
   assert.equal(suggestEnvironment('Dev', 'catalog', 'cluster.local'), 'dev')
-  assert.equal(suggestEnvironment('Dev', 'catalog', 'pre01.intranet'), 'pre')
+  assert.equal(suggestEnvironment('Dev', 'catalog', 'pre01.example.invalid'), 'pre')
   assert.equal(suggestEnvironment('Dev', 'test', 'localhost'), 'other')
   assert.equal(suggestEnvironment('Reports', 'sample', 'db.test.local'), 'other')
 })
 const item = {
-  ...endpoint('jdbc:mariadb://localhost:1036/store'),
+  ...endpoint('jdbc:mariadb://localhost:13306/store'),
   name: 'Store',
   user: 'dev',
   env: 'dev',
