@@ -38,7 +38,7 @@ function transport(host) {
 function pageToken(value) {
   if (value === undefined || value === '') return {}
   requireThat(
-    typeof value === 'string' && value.length <= 2048 && !/[\x00-\x1f\x7f]/.test(value),
+    typeof value === 'string' && value.length <= 2000 && !/[\x00-\x1f\x7f]/.test(value),
     'googleRequest',
   )
   return { pageToken: value }
@@ -109,7 +109,7 @@ function decode(row, fields) {
   return row.f.map((entry, i) => cell(fields[i], entry, 0, fields[i].mode === 'REPEATED'))
 }
 
-function results(data, schema) {
+function results(data, schema, pageable = false) {
   const fields = fieldsOf(schema)
   requireThat(fields.length <= 200, 'large')
   const rows = data.rows ?? []
@@ -117,6 +117,7 @@ function results(data, schema) {
   const page = collect()
   for (const row of rows) if (!page.add(decode(row, fields))) break
   const result = page.finish(fields.map((f) => f.name))
+  if (!pageable) return { ...result, more: result.more || !!data.pageToken }
   const { pageToken: cursor } = pageToken(data.pageToken)
   return { ...result, more: result.more || !!cursor, cursor }
 }
@@ -137,11 +138,13 @@ async function preview(p, action, send, base) {
     path: path + '/data',
     query: { maxResults: '100', ...pageToken(action.cursor) },
   })
-  return results(data, schema)
+  return results(data, schema, true)
 }
 
 const byteCount = (n) => typeof n === 'string' && /^(?:0|[1-9]\d{0,19})$/.test(n)
 async function runQuery(p, action, send, confirm) {
+  // Query results are a bounded preview. Only metadata and table GETs can page.
+  requireThat(!['cursor', 'pageToken', 'page'].some((k) => Object.hasOwn(action, k)), 'unsupported')
   const query = select(action.query)
   // Deliberately conservative. Views and functions still need restrictive IAM.
   requireThat(
@@ -158,8 +161,14 @@ async function runQuery(p, action, send, confirm) {
     return send({ method: 'POST', path, body })
   }
   const estimate = await submit({ dryRun: true })
-  requireThat(estimate.statementType === undefined || estimate.statementType === 'SELECT', 'unsafe')
-  requireThat(!estimate.errors?.length && byteCount(estimate.totalBytesProcessed), 'googleEstimate')
+  requireThat(
+    (estimate.jobComplete === undefined || estimate.jobComplete === true) &&
+      (estimate.errors === undefined || (Array.isArray(estimate.errors) && estimate.errors.length === 0)) &&
+      typeof estimate.statementType === 'string' &&
+      byteCount(estimate.totalBytesProcessed),
+    'googleEstimate',
+  )
+  requireThat(estimate.statementType === 'SELECT', 'unsafe')
   const limit = p.maxMiB * 1024 * 1024
   if (BigInt(estimate.totalBytesProcessed) > BigInt(limit))
     throw Object.assign(Error('googleBudget'), { bytes: estimate.totalBytesProcessed })

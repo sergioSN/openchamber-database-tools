@@ -140,7 +140,7 @@ test('only an explicit approval converts an estimate into the same GoogleSQL req
 })
 test('over-budget, ambiguous, expired, missing or rejected consent never starts a job', async () => {
   for (const [dry, reason] of [
-    [{ totalBytesProcessed: '104857601' }, 'googleBudget'],
+    [{ ...estimate, totalBytesProcessed: '104857601' }, 'googleBudget'],
     [{ totalBytesProcessed: '-1' }, 'googleEstimate'],
     [{ totalBytesProcessed: null }, 'googleEstimate'],
     [{}, 'googleEstimate'],
@@ -154,7 +154,7 @@ test('over-budget, ambiguous, expired, missing or rejected consent never starts 
     assert.equal(JSON.parse(host.calls[0].body).dryRun, true)
   }
   for (const answer of [false, 'yes', undefined, 'expired']) {
-    const host = api({ totalBytesProcessed: '0' })
+    const host = api({ ...estimate, totalBytesProcessed: '0' })
     let active = true
     host.current = () => active
     if (answer !== undefined)
@@ -290,4 +290,41 @@ test('metadata cannot disguise a resource or render untrusted controls', async (
       api({ tables: [{ tableReference: { tableId: 'sales' }, type: 'TABLE\nVIEW' }] }),
     ),
   )
+})
+
+test('a malformed or incomplete estimate can never reach the billing prompt', async () => {
+  for (const bad of [
+    { jobComplete: false },
+    { jobComplete: 'true' },
+    { statementType: undefined },
+    { errors: {} },
+    { errors: null },
+  ]) {
+    const host = api({ ...estimate, ...bad }, complete)
+    let prompted = false
+    host.confirm = () => {
+      prompted = true
+      return true
+    }
+    await assert.rejects(bigQuery(p, query, host), /googleEstimate/)
+    assert.equal(prompted, false)
+    assert.equal(host.calls.length, 1)
+  }
+})
+test('a result continuation cannot restart a billed query', async () => {
+  const host = api(estimate, { ...complete, pageToken: 'next-page' })
+  host.confirm = () => true
+  const data = await bigQuery(p, query, host)
+  assert.equal(data.more, true)
+  assert.equal(data.cursor, undefined)
+  for (const more of [{ cursor: 'next-page' }, { page: 1 }, { pageToken: 'start' }]) {
+    await assert.rejects(bigQuery(p, { ...query, ...more }, host), /unsupported/)
+  }
+  assert.equal(host.calls.length, 2)
+})
+test('page tokens stay within the OpenChamber transport limit', async () => {
+  const host = api({}, {})
+  await bigQuery(p, { op: 'objects', cursor: 't'.repeat(2000) }, host)
+  await assert.rejects(bigQuery(p, { op: 'objects', cursor: 't'.repeat(2001) }, host), /googleRequest/)
+  assert.equal(host.calls.length, 1)
 })
