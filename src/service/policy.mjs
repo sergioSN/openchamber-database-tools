@@ -53,7 +53,10 @@ export function redisRead(text) {
   return [cmd, ...args]
 }
 export function allowEdit(p, r) {
-  requireThat(['dev', 'test'].includes(p.env) && r.editing === true && r.confirmed === true, 'readonly')
+  requireThat(
+    p.engine !== 'bigquery' && ['dev', 'test'].includes(p.env) && r.editing === true && r.confirmed === true,
+    'readonly',
+  )
 }
 export function collect() {
   const result = { rows: [], more: false, clipped: false }

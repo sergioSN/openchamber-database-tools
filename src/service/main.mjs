@@ -30,6 +30,8 @@ const server = createServer(async (req, res) => {
       chunks.push(chunk)
     }
     const r = JSON.parse(Buffer.concat(chunks).toString())
+    // Google requests belong to the OAuth integration, never a TCP driver.
+    requireThat(r.profile?.engine !== 'bigquery', 'engine')
     const p = profile(r.profile)
     requireThat(typeof r.password === 'string' && r.password.length <= 4096)
     requireThat(['test', 'objects', 'columns', 'table', 'value', 'keys', 'query', 'edit'].includes(r.op))

@@ -47,6 +47,22 @@ try {
     401,
   )
   assert.equal((await fetch(url + '/run', { method: 'POST', headers, body: '{}' })).status, 400)
+  for (const op of ['test', 'query', 'edit']) {
+    const response = await fetch(url + '/run', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        profile: { ...base, engine: 'bigquery', projectId: 'data-sample' },
+        password: '',
+        op,
+        query: 'SELECT 1',
+        editing: true,
+        confirmed: true,
+      }),
+    })
+    assert.equal(response.status, 400)
+    assert.deepEqual(await response.json(), { error: 'engine' })
+  }
   const redis = new Redis({ port: Number(DB_REDIS), host, password })
   await redis.set('counter', '42')
   await redis.set(Buffer.from([0xff]), 'binary')

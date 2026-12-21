@@ -73,3 +73,59 @@ test('same master unlocks multiple bound entries but cannot move one to a differ
   await assert.rejects(unlock(header, 'a different phrase'))
   await assert.rejects(reveal(k, identity(a), { ...blob, data: 'AA==' }))
 })
+
+test('BigQuery saves only display, project, location and cost settings', () => {
+  const raw = {
+    ...item,
+    engine: 'bigquery',
+    projectId: 'data-sample',
+    datasetId: 'retail',
+    billingProject: 'billing-sample',
+    location: 'europe-west1',
+    accessToken: 'unused',
+    clientSecret: 'unused',
+  }
+  const p = profile(raw)
+  assert.deepEqual(p, {
+    id: p.id,
+    name: 'Store',
+    engine: 'bigquery',
+    env: 'dev',
+    folder: '',
+    scope: '',
+    projectId: 'data-sample',
+    datasetId: 'retail',
+    billingProject: 'billing-sample',
+    location: 'europe-west1',
+    maxMiB: 100,
+  })
+  assert.deepEqual(profile(p), p)
+  assert.equal(merge([p], [profile(raw)]).length, 1)
+  for (const [field, value] of Object.entries({
+    projectId: 'other-data',
+    datasetId: 'other',
+    billingProject: 'another-project',
+    location: 'US',
+  })) {
+    const other = profile({ ...raw, [field]: value })
+    assert.equal(merge([p], [other]).length, 2)
+    assert.notEqual(identity(p), identity({ ...other, id: p.id }))
+  }
+  const defaults = profile({ engine: 'bigquery', name: 'Test', projectId: 'data-sample' })
+  assert.equal(defaults.billingProject, 'data-sample')
+  assert.equal(defaults.datasetId, '')
+  assert.equal(defaults.location, '')
+  for (const patch of [
+    { projectId: '' },
+    { projectId: 'a/../b' },
+    { projectId: 'testing-' },
+    { billingProject: 'https://test.invalid' },
+    { datasetId: 'a%2fb' },
+    { location: 'EU&x=1' },
+    { maxMiB: 0 },
+    { maxMiB: 1.5 },
+    { maxMiB: 10241 },
+    { maxMiB: true },
+  ])
+    assert.throws(() => profile({ ...p, ...patch }), /bigquery/)
+})

@@ -44,3 +44,12 @@ test('null and big integers survive while excessive fields and rows are bounded'
   assert.ok(g.more)
   assert.ok(grid(['a'], [['x'.repeat(70000)]]).clipped)
 })
+
+test('BigQuery profiles stay read only even after both edit confirmations', () => {
+  for (const env of ['dev', 'test']) {
+    assert.throws(
+      () => allowEdit({ engine: 'bigquery', env }, { editing: true, confirmed: true }),
+      /readonly/,
+    )
+  }
+})

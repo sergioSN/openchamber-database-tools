@@ -5,36 +5,65 @@ function field(value, max = 160) {
     throw Error('invalid')
   return value.trim()
 }
+export const defaultMaxMiB = 100
+export const largestMaxMiB = 10240
+
+function googleFields(raw) {
+  const clean = (value, pattern) => {
+    if (typeof value !== 'string' || !pattern.test(value.trim())) throw Error('bigquery')
+    return value.trim()
+  }
+  const project = /^[a-z][a-z0-9-]{4,28}[a-z0-9]$/
+  const projectId = clean(raw.projectId, project)
+  const maxMiB = raw.maxMiB === undefined ? defaultMaxMiB : raw.maxMiB
+  if (!Number.isSafeInteger(maxMiB) || maxMiB < 1 || maxMiB > largestMaxMiB) throw Error('bigquery')
+  return {
+    projectId,
+    billingProject: clean(raw.billingProject === '' ? projectId : (raw.billingProject ?? projectId), project),
+    datasetId: clean(raw.datasetId ?? '', /^[a-zA-Z0-9_]{0,1024}$/),
+    location: clean(raw.location ?? '', /^(?:[a-z][a-z0-9-]{0,62})?$/i),
+    maxMiB,
+  }
+}
 export function profile(raw) {
   const { engine } = raw
+  const name = field(raw.name)
+  if (!name) throw Error('invalid')
+  const base = {
+    id: typeof raw.id === 'string' && /^[a-f0-9-]{36}$/i.test(raw.id) ? raw.id : crypto.randomUUID(),
+    name,
+    engine,
+    env: environments.includes(raw.env) ? raw.env : 'other',
+    scope: field(raw.scope ?? '', 1024),
+    folder: field(raw.folder ?? '', 96),
+  }
+  if (engine === 'bigquery') return { ...base, ...googleFields(raw) }
   if (typeof engine !== 'string' || !Object.hasOwn(engines, engine)) throw Error('engine')
   const host = field(raw.host, 253).replace(/^\[(.+)\]$/, '$1')
   if (host.includes(':')) {
     if (!/^[\da-f:.]+$/i.test(host)) throw Error('host')
     new URL('http://[' + host + ']')
   } else if (!/^[a-z0-9_][a-z0-9_.-]*$/i.test(host) || host.includes('..')) throw Error('host')
-  const name = field(raw.name),
-    port = Number(raw.port),
+  const port = Number(raw.port),
     user = field(raw.user ?? ''),
     database = field(raw.database ?? '')
-  if (!name || !Number.isInteger(port) || port < 1 || port > 65535) throw Error('invalid')
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw Error('invalid')
   if (engine === 'redis' && (!/^\d{1,5}$/.test(database || '0') || Number(database) > 65535))
     throw Error('invalid')
   return {
-    id: typeof raw.id === 'string' && /^[a-f0-9-]{36}$/i.test(raw.id) ? raw.id : crypto.randomUUID(),
-    name,
-    engine,
+    ...base,
     host,
     port,
     user,
     database: database || (engine === 'redis' ? '0' : ''),
     tls: raw.tls === true,
-    env: environments.includes(raw.env) ? raw.env : 'other',
-    scope: field(raw.scope ?? '', 1024),
-    folder: field(raw.folder ?? '', 96),
   }
 }
+const googleTarget = (p) => [p.projectId, p.billingProject, p.datasetId, p.location]
+
 export function identity(p) {
+  if (p.engine === 'bigquery')
+    return JSON.stringify([p.id, p.scope, p.engine, ...googleTarget(p), p.maxMiB, p.env])
   return JSON.stringify([p.id, p.scope, p.engine, p.host, p.port, p.database, p.user, p.tls, p.env])
 }
 export function endpoint(raw) {
@@ -62,18 +91,23 @@ export function endpoint(raw) {
   })
   return { engine, host, port, database, tls }
 }
+function sameSource(a, b) {
+  if (a.id === b.id) return true
+  if (a.scope !== b.scope || a.engine !== b.engine || a.name !== b.name) return false
+  if (a.engine === 'bigquery') {
+    const target = googleTarget(b)
+    return googleTarget(a).every((v, i) => v === target[i])
+  }
+  return (
+    a.host === b.host &&
+    a.port === b.port &&
+    a.database === b.database &&
+    (!a.user || !b.user || a.user === b.user)
+  )
+}
 export function merge(saved, profiles) {
   const result = [...saved]
-  for (const p of profiles)
-    if (
-      !result.some(
-        (a) =>
-          a.id === p.id ||
-          (['scope', 'engine', 'host', 'port', 'database', 'name'].every((k) => a[k] === p[k]) &&
-            (!a.user || !p.user || a.user === p.user)),
-      )
-    )
-      result.push(p)
+  for (const p of profiles) if (!result.some((a) => sameSource(a, p))) result.push(p)
   return result
 }
 export function suggestEnvironment(name, database, host) {
