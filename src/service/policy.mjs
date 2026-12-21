@@ -60,6 +60,7 @@ export function allowEdit(p, r) {
 }
 export function collect() {
   const result = { rows: [], more: false, clipped: false }
+  const encoder = new TextEncoder()
   let size = 0
   function add(row) {
     if (result.rows.length === 100) {
@@ -68,7 +69,7 @@ export function collect() {
     }
     const cells = row.map((x) => {
       if (x === null) return null
-      if (Buffer.isBuffer(x)) {
+      if (x instanceof Uint8Array) {
         result.clipped = true
         return '[binary]'
       }
@@ -79,7 +80,7 @@ export function collect() {
       }
       return str
     })
-    size += Buffer.byteLength(JSON.stringify(cells))
+    size += encoder.encode(JSON.stringify(cells)).byteLength
     if (size > 1500000) {
       result.clipped = true
       return false
