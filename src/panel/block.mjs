@@ -194,6 +194,7 @@ function show(state, query) {
           password,
           { op: 'query', query: source },
           {
+            verify: () => state.verifyProfile(p),
             current: () => id === runId && version === revision && chosen() === p && source === sql.value,
             confirm: async (offer) => {
               const approved = await confirmCost(offer)

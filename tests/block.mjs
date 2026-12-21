@@ -17,6 +17,9 @@ export async function testBlock(browser, snapshot, stored) {
       window.answers = []
       window.requests = []
       window.googleCalls = []
+      window.setLimitInPanel = (limit) => {
+        stored.profiles.find((p) => p.engine === 'bigquery').maxMiB = limit
+      }
       window.pushConnection = (connected) =>
         document.querySelector('iframe').contentWindow.postMessage(
           {
@@ -55,7 +58,7 @@ export async function testBlock(browser, snapshot, stored) {
             status: 200,
             body: JSON.stringify(
               body.dryRun
-                ? { statementType: 'SELECT', totalBytesProcessed: '0', jobComplete: true }
+                ? { statementType: 'SELECT', totalBytesProcessed: '52428800', jobComplete: true }
                 : {
                     jobComplete: true,
                     schema: { fields: [{ name: 'units', type: 'INT64' }] },
@@ -133,13 +136,36 @@ export async function testBlock(browser, snapshot, stored) {
   await frame.locator('dialog').waitFor({ state: 'hidden' })
   assert.equal(await page.evaluate(() => window.googleCalls.length), 1)
   await page.evaluate(() => window.pushConnection(true))
+  await page.evaluate(() => window.setLimitInPanel(5))
+  await frame.locator('#run').click()
+  await frame
+    .locator('.status')
+    .filter({ hasText: /profile|perfil/i })
+    .waitFor()
+  assert.equal(await page.evaluate(() => window.googleCalls.length), 1)
+  await page.evaluate(() => window.setLimitInPanel(100))
+  await frame.locator('#run').click()
+  await frame.locator('#google-confirm').waitFor()
+  await page.evaluate(() => window.setLimitInPanel(5))
+  await frame.locator('#google-confirm').click()
+  await frame
+    .locator('.status')
+    .filter({ hasText: /profile|perfil/i })
+    .waitFor()
+  assert.deepEqual(await page.evaluate(() => window.googleCalls.map((c) => c.dryRun)), [true, true])
+  await page.evaluate(() => window.setLimitInPanel(100))
   await frame.locator('#run').click()
   await frame.locator('#google-confirm').click()
   await output.waitFor()
   assert.match(await output.inputValue(), /42/)
   assert.equal(await page.evaluate(() => window.answers.length), 2)
   assert.equal(await page.evaluate(() => window.requests.length), 2)
-  assert.deepEqual(await page.evaluate(() => window.googleCalls.map((c) => c.dryRun)), [true, true, false])
+  assert.deepEqual(await page.evaluate(() => window.googleCalls.map((c) => c.dryRun)), [
+    true,
+    true,
+    true,
+    false,
+  ])
   await output.fill('Reviewed')
   await frame.locator('#share').click()
   await frame.locator('pre').waitFor()

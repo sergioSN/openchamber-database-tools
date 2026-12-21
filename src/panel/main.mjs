@@ -512,7 +512,7 @@ function connected(p) {
         redis
           ? { op: 'keys', cursor, pattern: filter.value }
           : { op: 'objects', page, ...(bq ? { cursor } : {}) },
-        { current: () => version === revision && treeId === id },
+        { verify: () => state.verifyProfile(p), current: () => version === revision && treeId === id },
       )
       if (version !== revision || treeId !== id) return
       list.replaceChildren()
@@ -572,6 +572,7 @@ function connected(p) {
     const start = performance.now()
     try {
       const data = await request(source, password, action, {
+        verify: () => state.verifyProfile(p),
         current: () =>
           revision === version && id === latest && (!estimating || action.query === consoleView.read()),
         confirm: async (offer) => {

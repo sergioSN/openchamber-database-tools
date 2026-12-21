@@ -80,6 +80,10 @@ export const message = (e) =>
       'Check the project IDs, dataset, location and MiB limit.',
       'Revisa los ID de proyecto, el conjunto de datos, la ubicación y el límite en MiB.',
     ),
+    profileChanged: t(
+      'The saved profile changed or is unavailable. Reopen this panel or session to review it.',
+      'El perfil guardado ha cambiado o no está disponible. Vuelve a abrir el panel o la sesión para revisarlo.',
+    ),
     googleAuth: t(
       'Sign in to Google in Database Tools before continuing.',
       'Inicia sesión con Google en Database Tools para continuar.',
@@ -245,6 +249,17 @@ export async function workspace(ctx) {
       state.profiles = []
     }
   state.visible = () => state.profiles.filter((p) => !p.scope || p.scope === state.directory)
+  state.verifyProfile = async (expected) => {
+    try {
+      const profiles = state.device ? (await read())?.profiles : state.profiles
+      const matches = profiles.filter((item) => item.id === expected.id)
+      if (matches.length !== 1) throw Error()
+      const current = profile(matches[0])
+      if (current.name !== expected.name || identity(current) !== identity(expected)) throw Error()
+    } catch {
+      throw Error('profileChanged')
+    }
+  }
   state.save = async (profiles, blobs = state.blobs, header = state.header) => {
     const next = { profiles, blobs, header: Object.keys(blobs).length ? header : null }
     if (Object.keys(blobs).length && !next.header) throw Error('vault')
@@ -284,9 +299,19 @@ export async function request(profile, password, action, options = {}) {
   if (profile.engine === 'bigquery') {
     if (!google.connected) throw Error('googleAuth')
     const version = google.revision
+    // A long-lived session frame may still have the settings from before a
+    // profile change. Test-only connections are deliberately not saved yet.
+    if (action.op !== 'test') {
+      if (!options.verify) throw Error('profileChanged')
+      await options.verify()
+    }
     return bigQuery(profile, action, {
       request: host.request,
-      confirm: options.confirm,
+      confirm: async (offer) => {
+        if ((await options.confirm?.(offer)) !== true) return false
+        await options.verify()
+        return true
+      },
       current: () => version === google.revision && (!options.current || options.current()),
     })
   }
