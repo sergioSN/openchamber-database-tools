@@ -6,6 +6,7 @@ import {
   engines,
   environment,
   host,
+  google,
   input,
   message,
   request,
@@ -15,6 +16,7 @@ import {
   workspace,
   label,
 } from './common.mjs'
+import { confirmCost, googleAccount, watchGoogle } from './google.mjs'
 import { configure, importDialog, login } from './connections.mjs'
 import { tool, icon, space, modal, checkbox } from './ui.mjs'
 import { editor } from './editor.mjs'
@@ -48,6 +50,11 @@ function touch() {
 document.addEventListener('pointerdown', touch, true)
 document.addEventListener('keydown', touch, true)
 window.addEventListener('pagehide', lock)
+watchGoogle(() => {
+  if (active?.engine !== 'bigquery') return
+  if (password !== undefined) lock()
+  else if ($('#open')) $('#open').disabled = !google.connected
+})
 init(
   async (ctx) => {
     const version = revision
@@ -141,7 +148,17 @@ function drawSources() {
   const groups = new Map()
   for (const p of state.visible()) {
     if (
-      ![p.name, p.host, p.user, p.folder, p.database, engines[p.engine]]
+      ![
+        p.name,
+        p.host,
+        p.user,
+        p.folder,
+        p.database,
+        p.projectId,
+        p.datasetId,
+        p.billingProject,
+        engines[p.engine],
+      ]
         .join(' ')
         .toLowerCase()
         .includes(search.value.toLowerCase())
@@ -304,7 +321,12 @@ function welcome() {
   )
 }
 function details(p) {
+  const bq = p.engine === 'bigquery'
   const open = () => {
+    if (bq) {
+      if (google.connected) show(p, '')
+      return
+    }
     const v = revision
     login(state, p, state.header ? sessionKey : null, (pass, key) => {
       if (v !== revision) return
@@ -313,12 +335,24 @@ function details(p) {
     })
   }
   const info = node('dl')
+  const connect = tool('db', t('Connect', 'Conectar'), open, true, 'primary', 'open')
+  if (bq) connect.disabled = !google.connected
   for (const [k, v] of [
     [t('Driver', 'Motor'), engines[p.engine]],
-    [t('Host', 'Servidor'), p.host + ' · ' + p.port],
-    [t('Database', 'Base'), p.database],
-    [t('User', 'Usuario'), p.user],
-    ['TLS', p.tls ? t('Yes', 'Sí') : 'No'],
+    ...(bq
+      ? [
+          [t('Data project', 'Proyecto de datos'), p.projectId],
+          [t('Billing project', 'Facturación'), p.billingProject],
+          [t('Dataset', 'Conjunto de datos'), p.datasetId || t('Browse all', 'Explorar todos')],
+          [t('Location', 'Ubicación'), p.location || t('Automatic', 'Automática')],
+          [t('Query limit', 'Límite'), p.maxMiB + ' MiB'],
+        ]
+      : [
+          [t('Host', 'Servidor'), p.host + ' · ' + p.port],
+          [t('Database', 'Base'), p.database],
+          [t('User', 'Usuario'), p.user],
+          ['TLS', p.tls ? t('Yes', 'Sí') : 'No'],
+        ]),
     [t('Scope', 'Ámbito'), p.scope || t('Global', 'Global')],
   ]) {
     info.append(node('dt', '', k), node('dd', '', v || '—'))
@@ -328,18 +362,20 @@ function details(p) {
     'details',
     row(icon('db'), node('h1', 'ellipsis', p.name), space(), badge(p)),
     info,
-    node(
-      'small',
-      '',
-      t(
-        'Use a restricted account. Connections originate on the server running OpenChamber.',
-        'Usa una cuenta con permisos limitados. La conexión se inicia desde el servidor que ejecuta OpenChamber.',
-      ),
-    ),
+    bq
+      ? googleAccount()
+      : node(
+          'small',
+          '',
+          t(
+            'Use a restricted account. Connections originate on the server running OpenChamber.',
+            'Usa una cuenta con permisos limitados. La conexión se inicia desde el servidor que ejecuta OpenChamber.',
+          ),
+        ),
     row(
       tool('edit', t('Edit', 'Editar'), () => configure(state, p, show), true, 'outline', 'edit-profile'),
       space(),
-      tool('db', t('Connect', 'Conectar'), open, true, 'primary', 'open'),
+      connect,
     ),
   )
   work.append(
@@ -356,10 +392,12 @@ function details(p) {
 }
 function connected(p) {
   const version = revision,
+    bq = p.engine === 'bigquery',
     redis = p.engine === 'redis'
+  let source = p
   const toggle = checkbox(t('Enable edits', 'Permitir edición'))
   toggle.controlInput.id = 'editing'
-  const canEdit = ['test', 'dev'].includes(p.env)
+  const canEdit = !bq && ['test', 'dev'].includes(p.env)
   const info = node('small', 'ellipsis', target(p))
   info.title = info.textContent
   const head = node(
@@ -393,8 +431,18 @@ function connected(p) {
   }
   const run = () => load({ op: 'query', query: consoleView.read() })
   consoleView = editor(p, run, reset)
-  const execute = tool('play', t('Run', 'Ejecutar'), run, true, 'primary', 'run')
-  execute.title = t('Run selection or query', 'Ejecutar selección o consulta') + ' · Ctrl / ⌘ + Enter'
+  const execute = tool(
+    'play',
+    bq ? t('Estimate', 'Estimar') : t('Run', 'Ejecutar'),
+    run,
+    true,
+    'primary',
+    'run',
+  )
+  execute.title =
+    (bq
+      ? t('Estimate before running', 'Estimar antes de ejecutar')
+      : t('Run selection or query', 'Ejecutar selección o consulta')) + ' · Ctrl / ⌘ + Enter'
   const bar = node(
     'div',
     'actions',
@@ -413,11 +461,24 @@ function connected(p) {
   const list = node('div', 'object-list'),
     pager = node('div', 'pager')
   const title = redis ? t('Keys', 'Claves') : t('Tables & views', 'Tablas y vistas')
+  const heading = node('b', 'ellipsis', title)
+  const datasets = t('Datasets', 'Conjuntos de datos')
+  const up = tool('left', datasets, () => chooseDataset(p), false, '', 'datasets')
+  const cursors = []
+  function chooseDataset(next) {
+    source = next
+    info.textContent = info.title = target(source)
+    filter.value = ''
+    reset()
+    consoleView.complete([])
+    tree()
+  }
   objects.append(
     node(
       'header',
       '',
-      node('b', '', title),
+      up,
+      heading,
       space(),
       tool('refresh', t('Refresh', 'Actualizar'), () => tree(), false, '', 'reload'),
     ),
@@ -435,20 +496,40 @@ function connected(p) {
       for (const child of list.children)
         child.hidden = !child.textContent.toLowerCase().includes(filter.value.toLowerCase())
     }
-  async function tree(page = 0, cursor = '0') {
+  async function tree(page = 0, cursor = bq ? cursors[page] : '0') {
     const id = ++treeId
+    const picking = bq && !source.datasetId
+    up.hidden = !bq || !!p.datasetId || picking
+    heading.textContent = picking ? datasets : bq ? source.datasetId : title
+    heading.title = heading.textContent
+    if (bq) cursors.splice(page, cursors.length, cursor)
     list.textContent = t('Loading…', 'Cargando…')
     pager.replaceChildren()
     try {
       const data = await request(
-        p,
+        source,
         password,
-        redis ? { op: 'keys', cursor, pattern: filter.value } : { op: 'objects', page },
+        redis
+          ? { op: 'keys', cursor, pattern: filter.value }
+          : { op: 'objects', page, ...(bq ? { cursor } : {}) },
+        { current: () => version === revision && treeId === id },
       )
       if (version !== revision || treeId !== id) return
       list.replaceChildren()
       if (!redis) consoleView.complete(data.rows.map((r) => r[1]))
       for (const [schema, name, type] of data.rows) {
+        if (picking) {
+          const item = tool(
+            'stack',
+            name,
+            () => chooseDataset({ ...p, datasetId: name, location: p.location || type }),
+            true,
+            'view',
+          )
+          item.title = name + (type ? ' · ' + type : '')
+          list.append(row(item, node('small', '', type)))
+          continue
+        }
         const query = redis ? { op: 'value', key: schema } : { op: 'table', table: { schema, name }, page: 0 }
         const text = redis ? JSON.stringify(schema) : (p.engine === 'postgresql' ? schema + '.' : '') + name
         const view = tool(redis ? 'key' : 'table', text, () => load(query), true, 'view')
@@ -465,12 +546,15 @@ function connected(p) {
           node(
             'small',
             'warning',
-            t('Some keys were omitted. Narrow the pattern.', 'Se han omitido claves. Acota el patrón.'),
+            bq
+              ? t('Some regions could not be reached.', 'Hay regiones no disponibles.')
+              : t('Some keys were omitted. Narrow the pattern.', 'Se han omitido claves. Acota el patrón.'),
           ),
         )
       if (!data.rows.length) list.append(node('p', 'blank', t('No objects found', 'No hay objetos')))
       if (!redis) filter.oninput()
-      if (page || cursor !== '0') pager.append(button(t('Back', 'Volver'), () => tree(Math.max(0, page - 1))))
+      if (page || (redis && cursor !== '0'))
+        pager.append(button(t('Back', 'Volver'), () => tree(Math.max(0, page - 1))))
       if (redis ? data.cursor !== '0' : data.more)
         pager.append(button(t('Next', 'Siguiente'), () => tree(page + 1, data.cursor)))
     } catch (e) {
@@ -478,13 +562,25 @@ function connected(p) {
     }
   }
   tree()
-  async function load(action) {
+  async function load(action, history = []) {
     const id = ++latest
     if (narrow()) root.classList.remove('with-rail')
-    results.replaceChildren(node('div', 'empty', t('Running…', 'Consultando…')))
+    const estimating = bq && action.op === 'query'
+    results.replaceChildren(
+      node('div', 'empty', estimating ? t('Estimating…', 'Estimando…') : t('Running…', 'Consultando…')),
+    )
     const start = performance.now()
     try {
-      const data = await request(p, password, action)
+      const data = await request(source, password, action, {
+        current: () =>
+          revision === version && id === latest && (!estimating || action.query === consoleView.read()),
+        confirm: async (offer) => {
+          const approved = await confirmCost(offer)
+          if (approved && revision === version && id === latest)
+            results.replaceChildren(node('div', 'empty', t('Running…', 'Consultando…')))
+          return approved
+        },
+      })
       if (revision !== version || id !== latest) return
       const ms = Math.round(performance.now() - start)
       const title = action.table
@@ -501,7 +597,7 @@ function connected(p) {
         'header',
         '',
         node('b', 'ellipsis', title),
-        tool('refresh', t('Reload', 'Recargar'), () => load(action)),
+        ...(estimating ? [] : [tool('refresh', t('Reload', 'Recargar'), () => load(action, history))]),
         space(),
       )
       if (editable) tools.append(toggle)
@@ -540,7 +636,7 @@ function connected(p) {
               })
               if (revision === version) await load(action)
             }
-            inspect(p, title, column, value, enabled ? save : null, redis, pk)
+            inspect(source, title, column, value, enabled ? save : null, redis, pk)
           }
           cell.onkeydown = (e) => {
             if (e.key === 'Enter') cell.click()
@@ -559,16 +655,27 @@ function connected(p) {
         ),
         space(),
       )
-      if (data.clipped || ((action.op === 'query' || redis) && data.more))
+      if (data.billed !== undefined)
+        foot.append(node('small', '', t('Billed', 'Facturado') + ' · ' + data.billed + ' B'))
+      if (data.clipped || ((action.op === 'query' || (bq && action.op === 'columns') || redis) && data.more))
         foot.append(node('small', 'warning', t('Partial result', 'Resultado parcial')))
-      if (action.page !== undefined && (action.page > 0 || data.more)) {
+      if (bq && action.op === 'table' && (history.length || data.cursor)) {
+        const prev = tool('left', t('Previous', 'Anterior'), () => load(history.at(-1), history.slice(0, -1)))
+        const next = tool('right', t('Next', 'Siguiente'), () =>
+          load({ ...action, page: history.length + 1, cursor: data.cursor }, [...history, action]),
+        )
+        prev.disabled = !history.length
+        next.disabled = !data.cursor
+        foot.append(prev, String(history.length + 1), next)
+      }
+      if (!bq && action.page !== undefined && (action.page > 0 || data.more)) {
         const prev = tool('left', t('Previous', 'Anterior'), () => load({ ...action, page: action.page - 1 }))
         const next = tool('right', t('Next', 'Siguiente'), () => load({ ...action, page: action.page + 1 }))
         prev.disabled = !action.page
         next.disabled = !data.more
         foot.append(prev, String(action.page + 1), next)
       }
-      if (data.cursor && data.cursor !== '0')
+      if (redis && data.cursor && data.cursor !== '0')
         foot.append(button(t('Next', 'Siguiente'), () => load({ ...action, cursor: data.cursor })))
       results.replaceChildren(tools, node('div', 'scroll', grid), foot)
     } catch (e) {

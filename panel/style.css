@@ -845,3 +845,40 @@ pre {
     display: none;
   }
 }
+
+.settings-group,
+.google-account {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.google-account {
+  padding: 12px;
+  background: var(--wash);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  gap: 6px;
+}
+.google-account .row {
+  flex-wrap: wrap;
+}
+.google-account small {
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.google-account b {
+  font-size: 12px;
+}
+.google-cost .example {
+  max-height: 34vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.google-cost small {
+  overflow-wrap: anywhere;
+}
+[data-engine='bigquery'] svg,
+.engines .bigquery {
+  color: var(--accent);
+}

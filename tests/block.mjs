@@ -16,6 +16,17 @@ export async function testBlock(browser, snapshot, stored) {
     ({ snapshot, stored }) => {
       window.answers = []
       window.requests = []
+      window.googleCalls = []
+      window.pushConnection = (connected) =>
+        document.querySelector('iframe').contentWindow.postMessage(
+          {
+            channel: 'openchamber.sdk',
+            v: 1,
+            type: 'connection',
+            payload: { connection: { connected, account: '' } },
+          },
+          '*',
+        )
       window.addEventListener('message', ({ source, data }) => {
         const { channel, v, id, type, payload } = data
         const send = (message) => source.postMessage({ channel, v, ...message }, '*')
@@ -36,6 +47,22 @@ export async function testBlock(browser, snapshot, stored) {
         if (type === 'storage') {
           if (window.changeDirectory) send({ type: 'directory', payload: { directory: '/another-project' } })
           return done({ op: 'get', storage: true, found: true, value: stored })
+        }
+        if (type === 'request') {
+          const body = JSON.parse(payload.body)
+          window.googleCalls.push(body)
+          return done({
+            status: 200,
+            body: JSON.stringify(
+              body.dryRun
+                ? { statementType: 'SELECT', totalBytesProcessed: '0', jobComplete: true }
+                : {
+                    jobComplete: true,
+                    schema: { fields: [{ name: 'units', type: 'INT64' }] },
+                    rows: [{ f: [{ v: '42' }] }],
+                  },
+            ),
+          })
         }
         if (type === 'service-request') {
           window.requests.push(JSON.parse(payload.body))
@@ -90,6 +117,33 @@ export async function testBlock(browser, snapshot, stored) {
   await frame.locator('pre').waitFor()
   assert.equal(await page.evaluate(() => window.requests.length), 2)
   assert.equal(await page.evaluate(() => window.answers.length), 2)
+  await page.evaluate(() => {
+    document.querySelector('iframe').src = 'query.html?google'
+  })
+  const googleProfile = stored.profiles.find((p) => p.engine === 'bigquery')
+  assert.ok(googleProfile)
+  await frame.locator('#connection').selectOption(googleProfile.id)
+  assert.equal(await frame.locator('input[type=password]').count(), 0)
+  assert.ok(await frame.locator('#run').isDisabled())
+  await page.evaluate(() => window.pushConnection(true))
+  await frame.locator('#run').click()
+  await frame.locator('#google-confirm').waitFor()
+  assert.deepEqual(await page.evaluate(() => window.googleCalls.map((c) => c.dryRun)), [true])
+  await page.evaluate(() => window.pushConnection(false))
+  await frame.locator('dialog').waitFor({ state: 'hidden' })
+  assert.equal(await page.evaluate(() => window.googleCalls.length), 1)
+  await page.evaluate(() => window.pushConnection(true))
+  await frame.locator('#run').click()
+  await frame.locator('#google-confirm').click()
+  await output.waitFor()
+  assert.match(await output.inputValue(), /42/)
+  assert.equal(await page.evaluate(() => window.answers.length), 2)
+  assert.equal(await page.evaluate(() => window.requests.length), 2)
+  assert.deepEqual(await page.evaluate(() => window.googleCalls.map((c) => c.dryRun)), [true, true, false])
+  await output.fill('Reviewed')
+  await frame.locator('#share').click()
+  await frame.locator('pre').waitFor()
+  assert.equal(await page.evaluate(() => window.answers[2]), 'Reviewed')
   await page.evaluate(() => {
     window.changeDirectory = true
     document.querySelector('iframe').src = 'query.html?reopen'

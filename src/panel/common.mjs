@@ -1,3 +1,4 @@
+import { bigQuery } from '../bigquery.mjs'
 import { connectHost } from '@openchamber/sdk'
 import { applyHostReady } from '@openchamber/sdk/ui'
 import { profile, identity } from '../profiles.mjs'
@@ -6,7 +7,13 @@ import { unlock, reveal } from '../vault.mjs'
 export const host = connectHost()
 export const $ = (s) => document.querySelector(s)
 export const t = (en, es) => (document.documentElement.lang === 'es' ? es : en)
-export const engines = { mariadb: 'MariaDB', mysql: 'MySQL', postgresql: 'PostgreSQL', redis: 'Redis' }
+export const engines = {
+  mariadb: 'MariaDB',
+  mysql: 'MySQL',
+  postgresql: 'PostgreSQL',
+  redis: 'Redis',
+  bigquery: 'BigQuery',
+}
 export const environment = (id) =>
   ({
     dev: t('Development', 'Desarrollo'),
@@ -16,15 +23,26 @@ export const environment = (id) =>
     other: t('Unclassified', 'Sin clasificar'),
   })[id]
 export const target = (p) =>
-  engines[p.engine] +
-  ' · ' +
-  (p.user ? p.user + '@' : '') +
-  (p.host.includes(':') ? '[' + p.host + ']' : p.host) +
-  ':' +
-  p.port +
-  (p.database ? '/' + p.database : '') +
-  (p.tls ? ' · TLS' : '')
+  p.engine === 'bigquery'
+    ? [
+        'BigQuery',
+        [p.projectId, p.datasetId].filter(Boolean).join('.'),
+        p.location,
+        t('Billing', 'Facturación') + ' ' + p.billingProject,
+        p.maxMiB + ' MiB',
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    : engines[p.engine] +
+      ' · ' +
+      (p.user ? p.user + '@' : '') +
+      (p.host.includes(':') ? '[' + p.host + ']' : p.host) +
+      ':' +
+      p.port +
+      (p.database ? '/' + p.database : '') +
+      (p.tls ? ' · TLS' : '')
 export function transportWarning(p) {
+  if (p.engine === 'bigquery') return ''
   if (p.tls || ['localhost', '127.0.0.1', '::1'].includes(p.host.toLowerCase())) return ''
   return t(
     'TLS is off. Only connect over a trusted private network.',
@@ -58,6 +76,52 @@ export const secretInput = () =>
   Object.assign(input('', 'password'), { autocomplete: 'new-password', maxLength: 4096 })
 export const message = (e) =>
   ({
+    bigquery: t(
+      'Check the project IDs, dataset, location and MiB limit.',
+      'Revisa los ID de proyecto, el conjunto de datos, la ubicación y el límite en MiB.',
+    ),
+    googleAuth: t(
+      'Sign in to Google in Database Tools before continuing.',
+      'Inicia sesión con Google en Database Tools para continuar.',
+    ),
+    googleSetup: t(
+      'Set up a Google web OAuth client under Settings → Integrations → Google BigQuery, then try again.',
+      'Configura un cliente OAuth web en Configuración → Integraciones → Google BigQuery e inténtalo de nuevo.',
+    ),
+    googleAccess: t(
+      'Check the network permission, BigQuery API and your Google IAM roles.',
+      'Revisa el permiso de red, la API de BigQuery y los roles IAM de Google.',
+    ),
+    googleMissing: t(
+      'Check the project, dataset, table and location.',
+      'Revisa el proyecto, el conjunto de datos, la tabla y la ubicación.',
+    ),
+    googlePreview: t(
+      'Use Columns for the schema or estimate a SELECT to read this object.',
+      'Usa Columnas para ver la estructura o estima un SELECT para leer este objeto.',
+    ),
+    googleEstimate: t(
+      'BigQuery did not return a complete SELECT estimate. Nothing was run.',
+      'BigQuery no devolvió una estimación completa de SELECT. No se ejecutó la consulta.',
+    ),
+    googleBudget:
+      t(
+        'Estimate exceeds the limit. Narrow the query.',
+        'La estimación supera el límite. Acota la consulta.',
+      ) + (e?.bytes ? ' (' + e.bytes + ' B)' : ''),
+    googlePending: t(
+      'Check the job in BigQuery before retrying. It may still be running.',
+      'Comprueba el trabajo en BigQuery antes de reintentar. Podría seguir en curso.',
+    ),
+    googleRequest: t(
+      'BigQuery request failed. Check SQL, region, permissions and job history before retrying.',
+      'Error de BigQuery. Revisa SQL, región, permisos e historial de trabajos antes de reintentar.',
+    ),
+    cancelled: t('Cancelled.', 'Cancelada.'),
+    large: t(
+      'Reduce the query, columns or result size.',
+      'Reduce la consulta, las columnas o el tamaño del resultado.',
+    ),
     invalid: t(
       'Check the host, port, user, database and field lengths.',
       'Comprueba servidor, puerto, usuario, base y longitud de los campos.',
@@ -205,8 +269,27 @@ export async function passwordFromVault(state, p, pass, key) {
     throw Error('vault')
   }
 }
-export async function request(profile, password, action) {
+// The Google grant belongs to OpenChamber. Only its connection state reaches a frame.
+export const google = { connected: false, revision: 0 }
+export function onGoogleConnection(change) {
+  host.onConnection(({ connected }) => {
+    if (google.connected === connected) return
+    google.connected = connected
+    google.revision++
+    change()
+  })
+}
+export async function request(profile, password, action, options = {}) {
   if (!isSecureContext) throw Error('service')
+  if (profile.engine === 'bigquery') {
+    if (!google.connected) throw Error('googleAuth')
+    const version = google.revision
+    return bigQuery(profile, action, {
+      request: host.request,
+      confirm: options.confirm,
+      current: () => version === google.revision && (!options.current || options.current()),
+    })
+  }
   const body = JSON.stringify({ ...action, profile, password })
   if (new TextEncoder().encode(body).length > 64000) throw Error('invalid')
   let data

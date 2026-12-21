@@ -1,7 +1,7 @@
 {
   "name": "openchamber-database-tools",
-  "version": "0.1.1",
-  "description": "Browse MariaDB, MySQL, PostgreSQL and Redis in OpenChamber. Import PhpStorm profiles and review session queries.",
+  "version": "0.2.0",
+  "description": "Browse MariaDB, MySQL, PostgreSQL, Redis and BigQuery in OpenChamber. Import PhpStorm profiles and review session queries.",
   "private": true,
   "license": "MIT",
   "type": "module",
@@ -27,6 +27,18 @@
         "entry": "panel/index.html"
       },
       "page": true,
+      "integration": {
+        "name": "Google BigQuery",
+        "description": "Use Google sign-in for read-only access to BigQuery. Only connect on a trusted single-user instance.",
+        "oauth": {
+          "authorizeUrl": "https://accounts.google.com/o/oauth2/v2/auth?access_type=online&prompt=select_account",
+          "tokenUrl": "https://oauth2.googleapis.com/token",
+          "apiOrigin": "https://bigquery.googleapis.com",
+          "scopes": [
+            "https://www.googleapis.com/auth/cloud-platform.read-only"
+          ]
+        }
+      },
       "service": {
         "entry": "service/main.js",
         "runtime": "host",

@@ -1,4 +1,5 @@
 import { profile, merge, engines as ports, identity, environments, importSources } from '../profiles.mjs'
+import { googleForm } from './google.mjs'
 import { createVault, unlock, seal } from '../vault.mjs'
 import {
   engines,
@@ -64,24 +65,39 @@ export function configure(state, p, refresh) {
   user.id = 'user'
   database.id = 'database'
   env.id = 'env'
+  const cloud = googleForm(p)
+  const server = node(
+    'div',
+    'settings-group',
+    row(label(t('Host', 'Servidor'), host), label(t('Port', 'Puerto'), port)),
+    row(
+      label(t('Database / Redis index', 'Base / índice de Redis'), database),
+      label(t('User', 'Usuario'), user),
+    ),
+    tls,
+    transport,
+    network(),
+    label(t('Password for connection test only', 'Contraseña solo para probar la conexión'), pw),
+  )
+  const display = () => {
+    const google = engine.value === 'bigquery'
+    server.hidden = google
+    cloud.box.hidden = !google
+    pw.value = ''
+  }
+  display()
   engine.onchange = () => {
-    port.value = ports[engine.value]
+    display()
+    port.value = ports[engine.value] ?? ''
     if (engine.value === 'redis') database.value = '0'
     else if (database.value === '0') database.value = ''
   }
   d.content.append(
     label(t('Name', 'Nombre'), name),
     row(label(t('Driver', 'Motor'), engine), label(t('Environment', 'Entorno'), env)),
-    row(label(t('Host', 'Servidor'), host), label(t('Port', 'Puerto'), port)),
-    row(
-      label(t('Database / Redis index', 'Base / índice de Redis'), database),
-      label(t('User', 'Usuario'), user),
-    ),
+    server,
+    cloud.box,
     row(label(t('Folder', 'Carpeta'), folder), label(t('Scope', 'Ámbito'), scope)),
-    tls,
-    transport,
-    network(),
-    label(t('Password for connection test only', 'Contraseña solo para probar la conexión'), pw),
   )
   const read = () =>
     profile({
@@ -96,6 +112,7 @@ export function configure(state, p, refresh) {
       folder: folder.value,
       scope: scope.value,
       tls: tls.controlInput.checked,
+      ...(engine.value === 'bigquery' ? cloud.read() : {}),
     })
   if (p) {
     const remove = button(

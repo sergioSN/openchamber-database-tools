@@ -1,6 +1,6 @@
 import { EditorView, keymap, lineNumbers, highlightActiveLine, drawSelection } from '@codemirror/view'
 import { EditorState, Compartment } from '@codemirror/state'
-import { sql, MariaSQL, MySQL, PostgreSQL } from '@codemirror/lang-sql'
+import { sql, MariaSQL, MySQL, PostgreSQL, StandardSQL } from '@codemirror/lang-sql'
 import { autocompletion, completionKeymap, closeBrackets } from '@codemirror/autocomplete'
 import { syntaxHighlighting, HighlightStyle, bracketMatching } from '@codemirror/language'
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
@@ -17,7 +17,7 @@ export function editor(p, run, reset) {
   const tabs = node('div', 'tabs'),
     area = node('div', 'editor'),
     language = new Compartment()
-  const dialect = { postgresql: PostgreSQL, mysql: MySQL, mariadb: MariaSQL }[p.engine]
+  const dialect = { postgresql: PostgreSQL, mysql: MySQL, mariadb: MariaSQL, bigquery: StandardSQL }[p.engine]
   let schema = [],
     count = 0,
     active,

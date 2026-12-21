@@ -1,4 +1,5 @@
 // Start the real Web host with an isolated home and a synthetic project.
+import { testGoogle } from './google-web.mjs'
 import { testBlock } from './block.mjs'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
@@ -25,10 +26,13 @@ await once(listener, 'listening')
 const port = listener.address().port
 await new Promise((r) => listener.close(r))
 const url = 'http://' + address + ':' + port
+const marker = dir + '/google-fixture'
 const app = spawn(binary, ['serve', '--foreground', '--host', address, '--port', String(port)], {
   cwd: project,
   env: {
     HOME: dir,
+    NODE_OPTIONS: '--import=' + new URL('./google-fixture.mjs', import.meta.url).href,
+    DATABASE_TOOLS_TEST_GOOGLE: marker,
     PATH: process.env.PATH,
     LANG: 'C.UTF-8',
     XDG_CONFIG_HOME: dir + '/.config',
@@ -292,6 +296,19 @@ try {
   await click('open')
   await frame.locator('dialog .warning').waitFor()
   await page.keyboard.press('Escape')
+  await click('add')
+  assert.equal(await frame.locator('#engine option[value="bigquery"]').count(), 1)
+  await frame.locator('#engine').selectOption('bigquery')
+  assert.equal(await frame.locator('#host').isVisible(), false)
+  assert.equal(await frame.locator('dialog input[type="password"]:visible').count(), 0)
+  await frame.locator('#name').fill('Warehouse')
+  await frame.locator('#project-id').fill('data-sample')
+  await frame.locator('#billing-project').fill('billing-sample')
+  await frame.locator('#location').fill('EU')
+  await shot('google-config')
+  await click('save')
+  await frame.locator('#google-signin').waitFor()
+  await testGoogle({ page, frame, url, marker, shot, stored })
   await testBlock(browser, await frame.evaluate(() => window.snapshot), await stored())
   assert.deepEqual(errors, [])
   console.log('Web passed', es ? 'es' : 'en')

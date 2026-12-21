@@ -2,6 +2,7 @@ import {
   $,
   button,
   environment,
+  google,
   host,
   init,
   label,
@@ -18,12 +19,18 @@ import {
   workspace,
 } from './common.mjs'
 
+import { confirmCost, watchGoogle } from './google.mjs'
+
 const root = $('#app')
+let refreshGoogle
+watchGoogle(() => refreshGoogle?.())
 let changed = false,
   current,
   revision = 0
 function clear() {
   revision++
+  refreshGoogle = undefined
+  document.querySelectorAll('dialog.google-cost').forEach((d) => d.close())
   root.replaceChildren()
 }
 function answer(text) {
@@ -84,7 +91,9 @@ function show(state, query) {
     runId++
     review.replaceChildren()
     status.textContent = ''
-    run.disabled = !chosen() || !sql.value.trim()
+    const bq = chosen()?.engine === 'bigquery'
+    run.textContent = bq ? t('Estimate', 'Estimar') : t('Run query', 'Ejecutar consulta')
+    run.disabled = !chosen() || !sql.value.trim() || (bq && !google.connected)
   }
   sql.oninput = invalidate
   function credentials() {
@@ -95,6 +104,23 @@ function show(state, query) {
     targetLabel.textContent = p ? target(p) : ''
     warning.textContent = p ? transportWarning(p) : ''
     if (!p) return
+    if (p.engine === 'bigquery') {
+      secret = undefined
+      stored = false
+      auth.append(
+        node(
+          'small',
+          google.connected ? 'ok' : 'warning',
+          google.connected
+            ? t(
+                'Using the Google account linked to this host.',
+                'Se usará la cuenta de Google vinculada al servidor.',
+              )
+            : message(Error('googleAuth')),
+        ),
+      )
+      return
+    }
     secret = secretInput()
     let expiry
     secret.oninput = () => {
@@ -129,6 +155,9 @@ function show(state, query) {
     if (hasVault) auth.append(toggle)
   }
   picker.onchange = credentials
+  refreshGoogle = () => {
+    if (chosen()?.engine === 'bigquery') credentials()
+  }
   async function send(text) {
     if (!text.trim() || text.length > 2000) return
     try {
@@ -153,13 +182,27 @@ function show(state, query) {
       const id = runId,
         source = sql.value
       run.disabled = true
-      status.textContent = t('Running…', 'Consultando…')
+      status.textContent =
+        p.engine === 'bigquery' ? t('Estimating…', 'Estimando…') : t('Running…', 'Consultando…')
       try {
-        const pending = stored ? passwordFromVault(state, p, secret.value) : { password: secret.value }
-        secret.value = ''
+        const pending = stored ? passwordFromVault(state, p, secret.value) : { password: secret?.value ?? '' }
+        if (secret) secret.value = ''
         const { password } = await pending
         if (id !== runId || version !== revision) return
-        const data = await request(p, password, { op: 'query', query: source })
+        const data = await request(
+          p,
+          password,
+          { op: 'query', query: source },
+          {
+            current: () => id === runId && version === revision && chosen() === p && source === sql.value,
+            confirm: async (offer) => {
+              const approved = await confirmCost(offer)
+              if (approved && version === revision && id === runId)
+                status.textContent = t('Running…', 'Consultando…')
+              return approved
+            },
+          },
+        )
         if (id !== runId || version !== revision) return
         const out = node('textarea', 'code')
         const text = JSON.stringify({ columns: data.columns, rows: data.rows }).replace(
@@ -193,7 +236,7 @@ function show(state, query) {
       } catch (err) {
         if (id === runId) status.textContent = message(err)
       } finally {
-        if (id === runId) run.disabled = false
+        if (id === runId && version === revision) run.disabled = p.engine === 'bigquery' && !google.connected
       }
     },
     'primary',

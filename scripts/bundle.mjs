@@ -30,6 +30,13 @@ for (const path of [openchamber.icon, panel.entry, blocks[0].entry, service.entr
 assert.equal(blocks[0].answers, true)
 assert.deepEqual(service.permissions, {})
 assert.deepEqual(capabilities, [])
+// Limit the network grant to Google's sign-in and BigQuery integration.
+assert.deepEqual(openchamber.contributes.integration?.oauth, {
+  authorizeUrl: 'https://accounts.google.com/o/oauth2/v2/auth?access_type=online&prompt=select_account',
+  tokenUrl: 'https://oauth2.googleapis.com/token',
+  apiOrigin: 'https://bigquery.googleapis.com',
+  scopes: ['https://www.googleapis.com/auth/cloud-platform.read-only'],
+})
 execFileSync(process.execPath, ['scripts/check.mjs', 'dist/extension'], { stdio: 'inherit' })
 const zipName = 'openchamber-database-tools.zip'
 const zip = zipSync(entries, { level: 9, mtime: new Date(2026, 0, 1) })
