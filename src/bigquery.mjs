@@ -5,9 +5,13 @@ const root = '/bigquery/v2/projects/'
 // OpenChamber owns Google credentials and fixes the HTTPS origin. Nothing from a
 // profile, query or result can choose a second origin or supply request headers.
 function transport(host) {
-  return async (call) => {
-    const current = () => requireThat(!host.current || host.current(), 'cancelled')
+  // A stale local view cannot retract an already submitted BigQuery job.
+  let submitted = false
+  return async (call, { startsJob = false } = {}) => {
+    const current = () =>
+      requireThat(!host.current || host.current(), submitted ? 'googlePending' : 'cancelled')
     current()
+    if (startsJob) submitted = true
     let response
     try {
       response = await host.request(call)
@@ -158,7 +162,7 @@ async function runQuery(p, action, send, confirm) {
   const submit = (options) => {
     const body = JSON.stringify({ ...spec, ...options })
     requireThat(new TextEncoder().encode(body).length <= 64000, 'large')
-    return send({ method: 'POST', path, body })
+    return send({ method: 'POST', path, body }, { startsJob: options.dryRun === false })
   }
   const estimate = await submit({ dryRun: true })
   requireThat(

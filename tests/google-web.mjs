@@ -104,6 +104,24 @@ export async function testGoogle({ page, frame, url, marker, shot, stored }) {
     jobs().map((j) => j.dryRun),
     [true, true, false, true],
   )
+  // Hold a successful execution response while the user changes their selection.
+  await editor.press('ControlOrMeta+a')
+  await editor.press('Backspace')
+  await editor.pressSequentially('SELECT 2')
+  await page.route(url + '/api/guests/database-tools/request', async (route) => {
+    const action = route.request().postDataJSON()
+    if (action.method !== 'POST' || JSON.parse(action.body).dryRun !== false) return route.continue()
+    const response = await route.fetch()
+    await editor.click()
+    await editor.press('End')
+    await editor.press('Shift+ArrowLeft')
+    await route.fulfill({ response })
+  })
+  await click('run')
+  await click('google-confirm')
+  await results.locator('.error').waitFor()
+  assert.match(await results.innerText(), /job|trabajo/i)
+  assert.equal(jobs().filter((j) => !j.dryRun).length, 2)
   await click('datasets')
   await frame.getByText('retail', { exact: true }).waitFor()
   await click('disconnect')

@@ -328,3 +328,21 @@ test('page tokens stay within the OpenChamber transport limit', async () => {
   await assert.rejects(bigQuery(p, { op: 'objects', cursor: 't'.repeat(2001) }, host), /googleRequest/)
   assert.equal(host.calls.length, 1)
 })
+
+test('changing context after submission cannot be reported as a cancelled job', async () => {
+  for (const late of [[complete], [pending, complete]]) {
+    let active = true
+    const backend = api(estimate, ...late)
+    const host = {
+      current: () => active,
+      confirm: () => true,
+      async request(call) {
+        const response = await backend.request(call)
+        if (backend.calls.length === late.length + 1) active = false
+        return response
+      },
+    }
+    await assert.rejects(bigQuery(p, query, host), /googlePending/)
+    assert.equal(backend.calls.filter((c) => c.method === 'POST').length, 2)
+  }
+})

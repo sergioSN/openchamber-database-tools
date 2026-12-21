@@ -110,8 +110,8 @@ export const message = (e) =>
         'La estimación supera el límite. Acota la consulta.',
       ) + (e?.bytes ? ' (' + e.bytes + ' B)' : ''),
     googlePending: t(
-      'Check the job in BigQuery before retrying. It may still be running.',
-      'Comprueba el trabajo en BigQuery antes de reintentar. Podría seguir en curso.',
+      'The submitted query may incur charges. Check your BigQuery job history before retrying.',
+      'La consulta ya se envió y puede generar cargos. Revisa el historial de trabajos de BigQuery antes de reintentar.',
     ),
     googleRequest: t(
       'BigQuery request failed. Check SQL, region, permissions and job history before retrying.',
