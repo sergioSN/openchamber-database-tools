@@ -6,6 +6,25 @@ import { abortable, allowEdit, requireThat, select, redisRead } from './policy.m
 
 const { OPENCHAMBER_SERVICE_PORT: port, OPENCHAMBER_SERVICE_TOKEN: token } = process.env
 if (!token || !port) throw Error('Missing host configuration')
+// Driver messages can contain SQL, addresses or credentials. Return known codes only.
+function serviceError({ code, message }) {
+  const safe = ['invalid', 'engine', 'host', 'readonly', 'stale', 'unsafe', 'unsupported', 'connect']
+  if (safe.includes(message)) return message
+  if (
+    ['HANDSHAKE_SSL_ERROR', 'PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED', 'DEPTH_ZERO_SELF_SIGNED_CERT'].includes(
+      code,
+    ) ||
+    /^(ERR_TLS_|CERT_|SELF_SIGNED_|UNABLE_TO_(?:GET_ISSUER_CERT|VERIFY_LEAF_SIGNATURE))/.test(code) ||
+    message === 'The server does not support SSL connections'
+  )
+    return 'tls'
+  if (['ER_ACCESS_DENIED_ERROR', '28P01', '28000'].includes(code)) return 'credentials'
+  if (/timeout/i.test(message)) return 'timeout'
+  if (/^(ECONN|ENOTFOUND|EHOST|ETIMEDOUT|EAI_)/.test(code) || /WRONGPASS|NOAUTH/.test(message))
+    return 'connect'
+  return 'query'
+}
+
 let active = 0
 const server = createServer(async (req, res) => {
   const send = (status, value) => {
@@ -43,22 +62,7 @@ const server = createServer(async (req, res) => {
     const result = await abortable(controller.signal, driver(p, r.password, r, controller.signal))
     send(200, result)
   } catch (e) {
-    const safe = ['invalid', 'engine', 'host', 'readonly', 'stale', 'unsafe', 'unsupported', 'connect']
-    const code = controller.signal.aborted
-      ? 'timeout'
-      : safe.includes(e.message)
-        ? e.message
-        : e.code === 'PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED'
-          ? 'tls'
-          : ['ER_ACCESS_DENIED_ERROR', '28P01', '28000'].includes(e.code)
-            ? 'credentials'
-            : /timeout/i.test(e.message)
-              ? 'timeout'
-              : /^(ECONN|ENOTFOUND|EHOST|ETIMEDOUT|EAI_|ERR_TLS|CERT_|SELF_SIGNED)/.test(e.code) ||
-                  /WRONGPASS|NOAUTH/.test(e.message)
-                ? 'connect'
-                : 'query'
-    send(400, { error: code })
+    send(400, { error: controller.signal.aborted ? 'timeout' : serviceError(e) })
   } finally {
     clearTimeout(timer)
     active--

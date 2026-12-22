@@ -18,7 +18,7 @@ await once(listener, 'listening')
 const { port } = listener.address()
 listener.close()
 const url = 'http://' + host + ':' + port
-const service = spawn(process.execPath, ['service/main.js'], {
+const service = spawn(process.execPath, ['--import', './tests/rds-local.mjs', 'service/main.js'], {
   env: {
     NODE_EXTRA_CA_CERTS: process.env.TEST_CA,
     OPENCHAMBER_SERVICE_PORT: String(port),
@@ -124,6 +124,24 @@ try {
       await assert.rejects(run('edit', changes), /stale/)
     } else {
       await assert.rejects(run('test', { profile: { ...profile, tls: !profile.tls } }))
+      if (engine === 'mysql') {
+        // This one-use CA is trusted by the host but must not be trusted by
+        // a direct RDS connection. Proxy certificates use the host CA store.
+        const fake = (label) => ({ ...profile, host: label + '.eu-west-1.rds.amazonaws.com', tls: false })
+        const check = (label) => run('test', { profile: fake(label) })
+        assert.deepEqual(await check('sample.proxy-abcdefghijkl'), { ok: true })
+        await assert.rejects(check('sample.abcdefghijkl'), /^Error: tls$/)
+        await assert.rejects(check('unexpected.proxy-abcdefghijkl'), /^Error: tls$/)
+        await assert.rejects(
+          run('edit', {
+            profile: fake('sample.cluster-ro-abcdefghijkl'),
+            editing: true,
+            confirmed: true,
+          }),
+          /^Error: readonly$/,
+        )
+        console.log('RDS local TLS, hostname and reader checks passed')
+      }
       const config = {
         host,
         port: Number(dbPort),

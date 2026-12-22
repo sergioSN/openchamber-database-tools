@@ -13,7 +13,7 @@ cleanup() {
 trap cleanup EXIT
 # Trust only a one-use certificate in the test client and service processes.
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost \
- -addext "subjectAltName=DNS:localhost,IP:127.0.0.1" \
+ -addext "subjectAltName=DNS:localhost,IP:127.0.0.1,DNS:sample.abcdefghijkl.eu-west-1.rds.amazonaws.com,DNS:sample.proxy-abcdefghijkl.eu-west-1.rds.amazonaws.com" \
  -keyout "$tls/key.pem" -out "$TEST_CA" 2>/dev/null
 export DB_TEST_PASS="$(node -p "require('node:crypto').randomBytes(18).toString('hex')")"
 start(){

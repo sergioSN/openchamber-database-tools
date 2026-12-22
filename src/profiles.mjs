@@ -1,3 +1,5 @@
+import { rdsEndpoint } from './rds.mjs'
+
 export const engines = { mariadb: 3306, mysql: 3306, postgresql: 5432, redis: 6379 }
 export const environments = ['dev', 'test', 'pre', 'prod', 'other']
 function field(value, max = 160) {
@@ -67,7 +69,8 @@ export function identity(p) {
   return JSON.stringify([p.id, p.scope, p.engine, p.host, p.port, p.database, p.user, p.tls, p.env])
 }
 export function endpoint(raw) {
-  const input = raw.trim().replace(/^jdbc:/i, '')
+  const jdbc = raw.trim().replace(/^jdbc:/i, '')
+  const input = jdbc.replace(/^aws-wrapper:/i, '')
   if (!/^(?:mysql|mariadb|postgresql|postgres|rediss?):\/\//i.test(input) || /[\s\\$<>]/.test(input))
     throw Error('invalid')
   const url = new URL(input),
@@ -89,7 +92,9 @@ export function endpoint(raw) {
     port: url.port || engines[engine],
     tls,
   })
-  return { engine, host, port, database, tls }
+  const aws = rdsEndpoint({ engine, host })
+  if (input !== jdbc && !aws) throw Error('invalid')
+  return { engine, host, port, database, tls: !!aws || tls }
 }
 function sameSource(a, b) {
   if (a.id === b.id) return true

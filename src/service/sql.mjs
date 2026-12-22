@@ -1,5 +1,7 @@
 import mysql from 'mysql2'
 import pg from 'pg'
+import { rdsEndpoint } from '../rds.mjs'
+import roots from './rds-roots.mjs'
 import { abortable, allowEdit, collect, grid, requireThat } from './policy.mjs'
 
 const scalar = (x) => typeof x === 'string' && x.length <= 16384 && !x.includes('\0')
@@ -7,6 +9,16 @@ function quote(id, pgMode) {
   requireThat(scalar(id) && id.length > 0 && id.length <= 256)
   const q = pgMode ? '"' : '`'
   return q + id.replaceAll(q, q + q) + q
+}
+
+export function sqlTls(p) {
+  // Enforce TLS independently of the stored preference, including legacy
+  // profiles. RDS Proxy uses ACM, and GovCloud has a separate trust bundle.
+  const aws = rdsEndpoint(p)
+  if (!aws && !p.tls) return false
+  const strict = { rejectUnauthorized: true, verifyIdentity: true }
+  if (!aws || aws.kind === 'proxy' || aws.region.startsWith('us-gov-')) return strict
+  return { ...strict, ca: roots }
 }
 
 // Use one connection per operation. An early disconnect rolls back the transaction.
@@ -17,7 +29,7 @@ async function connect(p, password, isPG, signal) {
     port: p.port,
     user: p.user,
     database: p.database || undefined,
-    ssl: p.tls ? { rejectUnauthorized: true, verifyIdentity: true } : false,
+    ssl: sqlTls(p),
   }
   if (isPG) {
     const db = new pg.Client({

@@ -1,3 +1,5 @@
+import { rdsEndpoint } from '../rds.mjs'
+
 // Client libraries can leave a promise pending after a dropped socket.
 export function abortable(signal, pending) {
   return new Promise((resolve, reject) => {
@@ -52,11 +54,11 @@ export function redisRead(text) {
   )
   return [cmd, ...args]
 }
+export function canEditProfile(p) {
+  return p.engine !== 'bigquery' && ['dev', 'test'].includes(p.env) && rdsEndpoint(p)?.kind !== 'reader'
+}
 export function allowEdit(p, r) {
-  requireThat(
-    p.engine !== 'bigquery' && ['dev', 'test'].includes(p.env) && r.editing === true && r.confirmed === true,
-    'readonly',
-  )
+  requireThat(canEditProfile(p) && r.editing === true && r.confirmed === true, 'readonly')
 }
 export function collect() {
   const result = { rows: [], more: false, clipped: false }

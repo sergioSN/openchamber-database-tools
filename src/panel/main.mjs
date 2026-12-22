@@ -19,6 +19,7 @@ import {
 import { confirmCost, googleAccount, watchGoogle } from './google.mjs'
 import { configure, importDialog, login } from './connections.mjs'
 import { tool, icon, space, modal, checkbox } from './ui.mjs'
+import { canEditProfile } from '../service/policy.mjs'
 import { editor } from './editor.mjs'
 
 const root = $('#app')
@@ -397,7 +398,7 @@ function connected(p) {
   let source = p
   const toggle = checkbox(t('Enable edits', 'Permitir edición'))
   toggle.controlInput.id = 'editing'
-  const canEdit = !bq && ['test', 'dev'].includes(p.env)
+  const canEdit = canEditProfile(p)
   const info = node('small', 'ellipsis', target(p))
   info.title = info.textContent
   const head = node(

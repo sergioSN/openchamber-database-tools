@@ -135,8 +135,8 @@ export const message = (e) =>
       'Límite de 64 KiB en el dispositivo. Selecciona menos perfiles o elimina conexiones que no uses.',
     ),
     tls: t(
-      'This account requires a trusted TLS connection.',
-      'Esta cuenta requiere una conexión TLS de confianza.',
+      'Could not verify TLS. Check the server name, certificate authority and TLS settings.',
+      'No se pudo verificar TLS. Revisa el nombre del servidor, la autoridad certificadora y los ajustes de TLS.',
     ),
     xml: t(
       'Choose valid PhpStorm XML files up to 4 MB, without DTDs or entities.',
