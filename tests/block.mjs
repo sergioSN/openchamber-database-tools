@@ -19,7 +19,7 @@ export async function testBlock(browser, snapshot, stored) {
       window.googleCalls = []
       window.loadLegacy = (profile) => {
         stored = {
-          profiles: [{ ...profile, tls: false }],
+          profiles: [{ ...profile, database: '0', port: 15432, tls: false }],
           blobs: { [profile.id]: 'opaque' },
           header: { version: 1 },
         }
@@ -216,12 +216,18 @@ export async function testBlock(browser, snapshot, stored) {
   await frame.locator('#edit-profile').click()
   assert.ok(await frame.locator('#verify-tls').isChecked())
   assert.ok(await frame.locator('#verify-tls').isDisabled())
+  await frame.locator('#engine').selectOption('postgresql')
+  assert.equal(await frame.locator('#database').inputValue(), '0')
+  assert.equal(await frame.locator('#port').inputValue(), '15432')
+  assert.ok(await frame.locator('#verify-tls').isDisabled())
   await frame.locator('#name').fill('Read reports')
   await frame.locator('#save').click()
   await frame.locator('.details').filter({ hasText: 'Read reports' }).waitFor()
   const renamed = await page.evaluate(() => window.saved)
   assert.equal(renamed.blobs[reader.id], 'opaque')
   assert.equal(renamed.profiles[0].tls, false)
+  assert.equal(renamed.profiles[0].database, '0')
+  assert.equal(renamed.profiles[0].port, 15432)
   await frame.locator('#edit-profile').click()
   await frame.locator('#user').fill('new_reader')
   await frame

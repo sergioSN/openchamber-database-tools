@@ -148,9 +148,9 @@ export function configure(state, p, refresh) {
       host.value = ''
     display()
     if (previousDriver !== driver()) port.value = ports[driver()] ?? ''
-    previousDriver = driver()
     if (engine.value === 'redis') database.value = '0'
-    else if (database.value === '0') database.value = ''
+    else if (previousDriver === 'redis' && database.value === '0') database.value = ''
+    previousDriver = driver()
   }
   d.content.append(
     label(t('Name', 'Nombre'), name),
