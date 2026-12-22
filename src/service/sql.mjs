@@ -13,11 +13,11 @@ function quote(id, pgMode) {
 
 export function sqlTls(p) {
   // Enforce TLS independently of the stored preference, including legacy
-  // profiles. RDS Proxy uses ACM, and GovCloud has a separate trust bundle.
+  // profiles. RDS Proxy uses ACM, and other partitions have separate roots.
   const aws = rdsEndpoint(p)
   if (!aws && !p.tls) return false
   const strict = { rejectUnauthorized: true, verifyIdentity: true }
-  if (!aws || aws.kind === 'proxy' || aws.region.startsWith('us-gov-')) return strict
+  if (!aws || aws.kind === 'proxy' || /^(us-gov-|cn-)/.test(aws.region)) return strict
   return { ...strict, ca: roots }
 }
 

@@ -124,6 +124,12 @@ try {
       await assert.rejects(run('edit', changes), /stale/)
     } else {
       await assert.rejects(run('test', { profile: { ...profile, tls: !profile.tls } }))
+      if (engine === 'mariadb' || engine === 'postgresql') {
+        // Both of these test containers have TLS disabled. AWS must never
+        // fall back to plaintext, even with valid database credentials.
+        const fake = { ...profile, host: 'sample.abcdefghijkl.eu-west-1.rds.amazonaws.com', tls: false }
+        await assert.rejects(run('test', { profile: fake }), /^Error: tls$/)
+      }
       if (engine === 'mysql') {
         // This one-use CA is trusted by the host but must not be trusted by
         // a direct RDS connection. Proxy certificates use the host CA store.

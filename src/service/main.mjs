@@ -11,9 +11,12 @@ function serviceError({ code, message }) {
   const safe = ['invalid', 'engine', 'host', 'readonly', 'stale', 'unsafe', 'unsupported', 'connect']
   if (safe.includes(message)) return message
   if (
-    ['HANDSHAKE_SSL_ERROR', 'PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED', 'DEPTH_ZERO_SELF_SIGNED_CERT'].includes(
-      code,
-    ) ||
+    [
+      'HANDSHAKE_SSL_ERROR',
+      'HANDSHAKE_NO_SSL_SUPPORT',
+      'PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED',
+      'DEPTH_ZERO_SELF_SIGNED_CERT',
+    ].includes(code) ||
     /^(ERR_TLS_|CERT_|SELF_SIGNED_|UNABLE_TO_(?:GET_ISSUER_CERT|VERIFY_LEAF_SIGNATURE))/.test(code) ||
     message === 'The server does not support SSL connections'
   )

@@ -111,3 +111,20 @@ test('endpoint metadata is derived only from supported RDS DNS names', () => {
     assert.equal(match(name), undefined, name)
   assert.equal(rdsEndpoint({ engine: 'redis', host: instance }), undefined)
 })
+
+test('Chinese cluster readers and Aurora global endpoints cannot opt out of TLS', () => {
+  const commercial = service.sqlTls({ engine: 'mysql', host: instance })
+  for (const suffix of ['rds.cn-north-1.amazonaws.com.cn', 'cn-north-1.rds.amazonaws.com.cn']) {
+    const host = 'sample.cluster-ro-abcdefghijkl.' + suffix
+    const saved = profile({ name: 'Existing', engine: 'mysql', env: 'test', port: 3306, host, tls: false })
+    assert.equal(endpoint('jdbc:mysql://' + host + '/store?sslmode=disable').tls, true)
+    assert.deepEqual(rdsEndpoint(saved), { kind: 'reader', region: 'cn-north-1' })
+    assert.deepEqual(service.sqlTls(saved), { rejectUnauthorized: true, verifyIdentity: true })
+    assert.throws(() => allowEdit(saved, patch), /readonly/)
+  }
+  const globalHost = 'sample.global-abcdefghijkl.global.rds.amazonaws.com'
+  assert.equal(endpoint('jdbc:aws-wrapper:postgresql://' + globalHost + '/store?sslmode=disable').tls, true)
+  const saved = profile({ name: 'Global', engine: 'postgresql', port: 5432, host: globalHost, tls: false })
+  assert.deepEqual(rdsEndpoint(saved), { kind: 'global', region: 'global' })
+  assert.deepEqual(service.sqlTls(saved), commercial)
+})

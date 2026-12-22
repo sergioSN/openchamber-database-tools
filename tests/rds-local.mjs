@@ -5,7 +5,8 @@ import assert from 'node:assert/strict'
 
 const lookup = dns.lookup
 dns.lookup = (name, ...args) => {
-  if (name.endsWith('.rds.amazonaws.com')) return lookup('127.0.0.1', ...args)
+  if (name.endsWith('.rds.amazonaws.com') || name.endsWith('.amazonaws.com.cn'))
+    return lookup('127.0.0.1', ...args)
   assert.ok(['localhost', '127.0.0.1', '::1'].includes(name))
   return lookup(name, ...args)
 }

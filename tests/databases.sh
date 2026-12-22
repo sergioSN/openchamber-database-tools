@@ -31,7 +31,7 @@ start(){
  binding=$(docker port "$cid" "$port/tcp")
  export "$variable=${binding##*:}"
 }
-start 3306 DB_MARIA -e MARIADB_DATABASE=sample -e MARIADB_USER=reader -e MARIADB_PASSWORD="$DB_TEST_PASS" -e MARIADB_RANDOM_ROOT_PASSWORD=1 mariadb:11.4
+start 3306 DB_MARIA -e MARIADB_DATABASE=sample -e MARIADB_USER=reader -e MARIADB_PASSWORD="$DB_TEST_PASS" -e MARIADB_RANDOM_ROOT_PASSWORD=1 mariadb:11.4 --skip-ssl
 start 3306 DB_MYSQL -e MYSQL_DATABASE=sample -e MYSQL_USER=reader -e MYSQL_PASSWORD="$DB_TEST_PASS" -e MYSQL_RANDOM_ROOT_PASSWORD=yes mysql:8.4 --ssl-cert=/tmp/test-cert.pem --ssl-key=/tmp/test-key.pem --require-secure-transport=ON
 start 5432 DB_POSTGRES -e POSTGRES_DB=sample -e POSTGRES_USER=reader -e POSTGRES_PASSWORD="$DB_TEST_PASS" postgres:17-alpine
 start 6379 DB_REDIS redis:7-alpine redis-server --requirepass "$DB_TEST_PASS"
