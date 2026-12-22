@@ -1,7 +1,7 @@
 {
   "name": "openchamber-database-tools",
-  "version": "0.2.0",
-  "description": "Browse MariaDB, MySQL, PostgreSQL, Redis and BigQuery in OpenChamber. Import PhpStorm profiles and review session queries.",
+  "version": "0.3.0",
+  "description": "Browse MariaDB, MySQL, PostgreSQL, Redis and BigQuery. Connect to Amazon RDS and Aurora, import PhpStorm profiles and review session queries.",
   "private": true,
   "license": "MIT",
   "type": "module",

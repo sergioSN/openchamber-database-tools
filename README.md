@@ -1,8 +1,8 @@
 # Database Tools for OpenChamber
 
-[Español](README.es.md) · [BigQuery and Google SSO](#bigquery-and-google-sso) · [Security notes](#before-connecting) · [Session queries](#ask-from-a-session)
+[Español](README.es.md) · [Amazon RDS and Aurora](#amazon-rds-and-aurora) · [BigQuery and Google SSO](#bigquery-and-google-sso) · [Security notes](#before-connecting) · [Session queries](#ask-from-a-session)
 
-Browse MariaDB, MySQL, PostgreSQL, Redis and BigQuery from the OpenChamber sidebar. Import connections from PhpStorm, open several query tabs and review the exact text you send back to an agent.
+Browse MariaDB, MySQL, PostgreSQL, Redis and BigQuery from the OpenChamber sidebar. Connect to Amazon RDS and Aurora using the database endpoint. Import connections from PhpStorm, open several query tabs and review the exact text you send back to an agent.
 
 ![SQL console and result grid with sample inventory](docs/images/console.png)
 
@@ -11,7 +11,7 @@ Browse MariaDB, MySQL, PostgreSQL, Redis and BigQuery from the OpenChamber sideb
 Use **OpenChamber Web 2.11.1 or later** with a trusted host and a secure browser context (localhost or HTTPS).
 
 1. Open **Settings → Extensions → Add extension**. Paste `https://github.com/sergioSN/openchamber-database-tools.git` or select the built `openchamber-database-tools.zip`.
-2. Review and approve the bundled service. It runs code on the machine hosting OpenChamber and uses its network access. The Git checkout includes the built files. Version 0.2.0 adds network permission for the Google integration. Review it when installing or updating. You can use the other drivers without signing in to Google.
+2. Review and approve the bundled service. It runs code on the machine hosting OpenChamber and uses its network access. The Git checkout includes the built files. The Google integration requires a network permission introduced in 0.2.0. Review it when installing or updating. You can use the other drivers without signing in to Google.
 3. Open **Pages → Database Tools**. Choose **Import from PhpStorm** or **New connection**. An example in the import dialog lets you try the workflow without contacting any database.
 
 ## Before connecting
@@ -24,7 +24,7 @@ Use **OpenChamber Web 2.11.1 or later** with a trusted host and a secure browser
 | An intranet via VPN | Check DNS and routing **from the OpenChamber host**. A VPN on the browser device alone may be insufficient. |
 | A remote server | Use an authenticated HTTPS deployment. Its localhost points to the remote host. Use a private route or a tunnel you manage. Avoid exposing a database port to the internet. |
 
-Enable **TLS** when supported, especially across a network. Certificates must be trusted by the host runtime. Without database TLS, the connection to the database can expose credentials and results even if the browser uses HTTPS. The MySQL driver can refuse initial authentication without TLS. No insecure public key retrieval or certificate bypass is enabled.
+Enable **TLS** when supported, especially across a network. The service verifies certificates using the host runtime’s trust store or the bundled RDS roots for supported AWS endpoints. Without database TLS, the connection to the database can expose credentials and results even if the browser uses HTTPS. The MySQL driver can refuse initial authentication without TLS. No insecure public key retrieval or certificate bypass is enabled.
 
 ### Import and passwords
 
@@ -39,6 +39,25 @@ The importer understands single-host TCP URLs. It skips unsupported drivers and 
 - The panel uses Web Crypto with PBKDF2-SHA-256 (600,000 iterations), a random 16-byte salt and AES-256-GCM with a fresh 12-byte IV for each encryption. A saved password is bound to the profile, endpoint, user, database, TLS, scope and environment. Changing those settings removes it. **Forget password** removes the saved entry. The lock button clears active credentials and consoles. The panel locks after ten idle minutes.
 - The master passphrase stays in the extension frame. The database password goes to the local service through OpenChamber on each request. Trust the server, browser, other software running there and extension updates. A compromised host can observe requests. Avoid logging request bodies.
 - Profile metadata is readable in this browser’s OpenChamber device storage. Only saved passwords are encrypted. The workspace shares a 64 KiB limit. With device storage unavailable, profiles are temporary and unavailable in other frames. Changing browser, server identity or installation can make saved data inaccessible. Keep an independent backup of your credentials.
+
+## Amazon RDS and Aurora
+
+Database Tools uses a **database username and password**. You can connect directly or import a single-host JDBC URL from PhpStorm, including `jdbc:aws-wrapper:` URLs with a supported engine and an AWS endpoint. The extension does not discover instances, sign in through AWS IAM Identity Center (SSO), generate IAM database tokens or read AWS credentials from the host.
+
+| Database | Choose under **Driver → Amazon RDS / Aurora** | Usual port |
+| --- | --- | --- |
+| RDS for PostgreSQL or Aurora PostgreSQL | AWS · PostgreSQL | 5432 |
+| RDS for MySQL or Aurora MySQL | AWS · MySQL | 3306 |
+| RDS for MariaDB | AWS · MariaDB | 3306 |
+
+1. In the RDS console, copy the endpoint from **Connectivity & security**. For reporting, prefer a cluster reader endpoint and a dedicated account with read-only grants.
+2. Check that the **machine running OpenChamber** can resolve that name and reach the database port. For a private VPC, use an approved private route or VPN. Restrict the security group to the required source and port. Keep the database private.
+3. Open **New connection** and select the driver. Paste only the full DNS name in **Endpoint**. Enter the actual port separately, then the database, user and environment. The form recognizes supported AWS addresses even if you start with the regular SQL driver. Check the endpoint type and region it shows.
+4. **Test connection** clears the test password. **Save** stores the profile. Choose **Connect**, enter your database password and optionally use the encrypted vault. Try `SELECT 1 AS ok` before browsing tables.
+
+**Read access.** The panel and service keep cluster reader endpoints (`cluster-ro-`) read-only, even for development and test. A reader endpoint may route to a writer when no readers are available. Other endpoints retain the standard rules for confirmed edits. Always enforce access in the database itself.
+
+**TLS.** Recognized AWS endpoints require a valid certificate and matching hostname, including older profiles with TLS turned off. The service includes the [commercial RDS roots](https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem). RDS Proxy, GovCloud and China rely on the host runtime’s trusted issuers. If verification fails, check the official hostname and the [RDS](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/UsingWithRDS.SSL.html) or [Aurora](https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/UsingWithRDS.SSL.html) trust requirements. An IP address, custom DNS alias or localhost tunnel falls outside automatic AWS detection and reader protection.
 
 ## BigQuery and Google SSO
 
@@ -105,5 +124,7 @@ TEST_LOCALE=es WEB=1 pnpm run test:db
 ```
 
 Web tests install the ZIP in an isolated Web profile. A test-only provider simulates Google consent, token exchange and BigQuery responses while OpenChamber handles its actual callback. These tests require no Google credentials and do not verify live IAM, billing or corporate SSO. The combined suite also queries and edits disposable data through the UI. A simulated SDK parent tests the chat frame and records exactly what it sends, without contacting a model.
+
+Tests use synthetic AWS hostnames. The service test maps them to loopback and checks both TLS failures and a simulated proxy connection. This does not verify connectivity to live AWS resources. When AWS rotates the [global trust bundle](https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem), review the public roots, replace the PEM in `src/service/rds-roots.mjs`, update the digest and count in `tests/rds.test.mjs`, then rerun the build and integration checks. The service never downloads roots at runtime.
 
 [MIT](LICENSE) · [Bundled software licenses](NOTICE)
