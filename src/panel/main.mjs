@@ -12,6 +12,7 @@ import {
   request,
   row,
   t,
+  rdsLabel,
   target,
   workspace,
   label,
@@ -19,6 +20,7 @@ import {
 import { confirmCost, googleAccount, watchGoogle } from './google.mjs'
 import { configure, importDialog, login } from './connections.mjs'
 import { tool, icon, space, modal, checkbox } from './ui.mjs'
+import { rdsEndpoint } from '../rds.mjs'
 import { canEditProfile } from '../service/policy.mjs'
 import { editor } from './editor.mjs'
 
@@ -159,6 +161,7 @@ function drawSources() {
         p.datasetId,
         p.billingProject,
         engines[p.engine],
+        rdsEndpoint(p) ? 'AWS RDS Aurora' : '',
       ]
         .join(' ')
         .toLowerCase()
@@ -322,6 +325,7 @@ function welcome() {
   )
 }
 function details(p) {
+  const aws = rdsEndpoint(p)
   const bq = p.engine === 'bigquery'
   const open = () => {
     if (bq) {
@@ -349,10 +353,11 @@ function details(p) {
           [t('Query limit', 'Límite'), p.maxMiB + ' MiB'],
         ]
       : [
-          [t('Host', 'Servidor'), p.host + ' · ' + p.port],
+          ...(aws ? [['RDS / Aurora', rdsLabel(aws)]] : []),
+          [aws ? 'Endpoint' : t('Host', 'Servidor'), p.host + ' · ' + p.port],
           [t('Database', 'Base'), p.database],
           [t('User', 'Usuario'), p.user],
-          ['TLS', p.tls ? t('Yes', 'Sí') : 'No'],
+          ['TLS', aws ? t('Required', 'Obligatorio') : p.tls ? t('Yes', 'Sí') : 'No'],
         ]),
     [t('Scope', 'Ámbito'), p.scope || t('Global', 'Global')],
   ]) {

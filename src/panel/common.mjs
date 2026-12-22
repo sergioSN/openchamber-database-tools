@@ -1,3 +1,4 @@
+import { rdsEndpoint } from '../rds.mjs'
 import { bigQuery } from '../bigquery.mjs'
 import { connectHost } from '@openchamber/sdk'
 import { applyHostReady } from '@openchamber/sdk/ui'
@@ -22,27 +23,44 @@ export const environment = (id) =>
     prod: t('Production', 'Producción'),
     other: t('Unclassified', 'Sin clasificar'),
   })[id]
-export const target = (p) =>
-  p.engine === 'bigquery'
-    ? [
-        'BigQuery',
-        [p.projectId, p.datasetId].filter(Boolean).join('.'),
-        p.location,
-        t('Billing', 'Facturación') + ' ' + p.billingProject,
-        p.maxMiB + ' MiB',
-      ]
-        .filter(Boolean)
-        .join(' · ')
-    : engines[p.engine] +
-      ' · ' +
-      (p.user ? p.user + '@' : '') +
-      (p.host.includes(':') ? '[' + p.host + ']' : p.host) +
-      ':' +
-      p.port +
-      (p.database ? '/' + p.database : '') +
-      (p.tls ? ' · TLS' : '')
+export function rdsLabel(aws) {
+  const title = {
+    instance: t('DB instance', 'Instancia'),
+    cluster: t('Cluster endpoint', 'Endpoint de clúster'),
+    reader: t('Reader endpoint', 'Endpoint de lectura'),
+    custom: t('Custom endpoint', 'Endpoint personalizado'),
+    proxy: 'RDS Proxy',
+    global: t('Global writer', 'Escritor global'),
+  }[aws.kind]
+  return aws.kind === 'global' ? title : title + ' · ' + aws.region
+}
+
+export function target(p) {
+  if (p.engine === 'bigquery')
+    return [
+      'BigQuery',
+      [p.projectId, p.datasetId].filter(Boolean).join('.'),
+      p.location,
+      t('Billing', 'Facturación') + ' ' + p.billingProject,
+      p.maxMiB + ' MiB',
+    ]
+      .filter(Boolean)
+      .join(' · ')
+  const aws = rdsEndpoint(p)
+  return (
+    engines[p.engine] +
+    (aws ? ' · RDS / Aurora · ' + rdsLabel(aws) : '') +
+    ' · ' +
+    (p.user ? p.user + '@' : '') +
+    (p.host.includes(':') ? '[' + p.host + ']' : p.host) +
+    ':' +
+    p.port +
+    (p.database ? '/' + p.database : '') +
+    (aws || p.tls ? ' · TLS' : '')
+  )
+}
 export function transportWarning(p) {
-  if (p.engine === 'bigquery') return ''
+  if (p.engine === 'bigquery' || rdsEndpoint(p)) return ''
   if (p.tls || ['localhost', '127.0.0.1', '::1'].includes(p.host.toLowerCase())) return ''
   return t(
     'TLS is off. Only connect over a trusted private network.',
@@ -76,6 +94,10 @@ export const secretInput = () =>
   Object.assign(input('', 'password'), { autocomplete: 'new-password', maxLength: 4096 })
 export const message = (e) =>
   ({
+    awsHost: t(
+      'Enter the full RDS or Aurora endpoint without a protocol, port or path.',
+      'Introduce el endpoint completo de RDS o Aurora sin protocolo, puerto ni ruta.',
+    ),
     bigquery: t(
       'Check the project IDs, dataset, location and MiB limit.',
       'Revisa los ID de proyecto, el conjunto de datos, la ubicación y el límite en MiB.',

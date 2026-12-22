@@ -1,4 +1,5 @@
 // Start the real Web host with an isolated home and a synthetic project.
+import { testRds } from './rds-web.mjs'
 import { testGoogle } from './google-web.mjs'
 import { testBlock } from './block.mjs'
 import { spawn } from 'node:child_process'
@@ -309,6 +310,7 @@ try {
   await click('save')
   await frame.locator('#google-signin').waitFor()
   await testGoogle({ page, frame, url, marker, shot, stored })
+  await testRds({ page, frame, stored, shot })
   await testBlock(browser, await frame.evaluate(() => window.snapshot), await stored())
   assert.deepEqual(errors, [])
   console.log('Web passed', es ? 'es' : 'en')

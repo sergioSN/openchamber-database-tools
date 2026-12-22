@@ -7,7 +7,7 @@ export async function testBlock(browser, snapshot, stored) {
   const url = 'http://127.0.0.1:48957/'
   await page.route(url + '**', async (route) => {
     const name = new URL(route.request().url()).pathname.slice(1)
-    if (['query.html', 'query.js', 'style.css'].includes(name))
+    if (['index.html', 'main.js', 'query.html', 'query.js', 'style.css'].includes(name))
       return route.fulfill({ path: resolve('panel', name) })
     return route.fulfill({ contentType: 'text/html', body: '<body></body>' })
   })
@@ -17,6 +17,18 @@ export async function testBlock(browser, snapshot, stored) {
       window.answers = []
       window.requests = []
       window.googleCalls = []
+      window.loadLegacy = (profile) => {
+        stored = {
+          profiles: [{ ...profile, tls: false }],
+          blobs: { [profile.id]: 'opaque' },
+          header: { version: 1 },
+        }
+        window.legacy = true
+        window.changeDirectory = false
+        const pane = document.querySelector('iframe')
+        pane.width = 820
+        pane.src = 'index.html'
+      }
       window.setLimitInPanel = (limit) => {
         stored.profiles.find((p) => p.engine === 'bigquery').maxMiB = limit
       }
@@ -39,7 +51,7 @@ export async function testBlock(browser, snapshot, stored) {
             type: 'ready',
             payload: {
               ...snapshot,
-              surface: 'block',
+              surface: window.legacy ? 'page' : 'block',
               block: {
                 name: 'DatabaseQuery',
                 args: { query: 'SELECT 1', profile: 'injected' },
@@ -48,6 +60,10 @@ export async function testBlock(browser, snapshot, stored) {
             },
           })
         if (type === 'storage') {
+          if (payload.op === 'set') {
+            window.saved = stored = payload.value
+            return done({ op: 'set', storage: true })
+          }
           if (window.changeDirectory) send({ type: 'directory', payload: { directory: '/another-project' } })
           return done({ op: 'get', storage: true, found: true, value: stored })
         }
@@ -171,11 +187,53 @@ export async function testBlock(browser, snapshot, stored) {
   await frame.locator('pre').waitFor()
   assert.equal(await page.evaluate(() => window.answers[2]), 'Reviewed')
   await page.evaluate(() => {
+    document.querySelector('iframe').src = 'query.html?aws'
+  })
+  const reader = stored.profiles.find((p) => p.host?.includes('.cluster-ro-'))
+  assert.ok(reader)
+  await frame.locator('#connection').selectOption(reader.id)
+  assert.match(await frame.locator('.target').innerText(), /RDS.*(reader endpoint|endpoint de lectura).*TLS/i)
+  assert.equal(await page.evaluate(() => window.requests.length), 2)
+  await frame.locator('#run').click()
+  await output.waitFor()
+  const awsRequest = await page.evaluate(() => window.requests.at(-1))
+  assert.equal(awsRequest.profile.host, reader.host)
+  assert.equal(awsRequest.profile.tls, true)
+  assert.equal(awsRequest.op, 'query')
+  assert.equal(await page.evaluate(() => window.answers.length), 3)
+  assert.equal(await frame.locator('#editing').count(), 0)
+  await page.evaluate(() => {
     window.changeDirectory = true
     document.querySelector('iframe').src = 'query.html?reopen'
   })
   await frame.getByText(/Project changed|El proyecto ha cambiado/).waitFor()
   assert.equal(await frame.locator('#connection').count(), 0)
+  // A rename keeps a legacy vault entry bound to its destination. Changing
+  // the user must remove that entry. Never request real credentials here.
+  await page.evaluate((p) => window.loadLegacy(p), reader)
+  await frame.locator('.source').click()
+  assert.match(await frame.locator('.details').innerText(), /Required|Obligatorio/)
+  await frame.locator('#edit-profile').click()
+  assert.ok(await frame.locator('#verify-tls').isChecked())
+  assert.ok(await frame.locator('#verify-tls').isDisabled())
+  await frame.locator('#name').fill('Read reports')
+  await frame.locator('#save').click()
+  await frame.locator('.details').filter({ hasText: 'Read reports' }).waitFor()
+  const renamed = await page.evaluate(() => window.saved)
+  assert.equal(renamed.blobs[reader.id], 'opaque')
+  assert.equal(renamed.profiles[0].tls, false)
+  await frame.locator('#edit-profile').click()
+  await frame.locator('#user').fill('new_reader')
+  await frame
+    .locator('dialog .warning')
+    .filter({ hasText: /removes|elimina/i })
+    .waitFor()
+  await frame.locator('#save').click()
+  await frame.locator('.details').filter({ hasText: 'new_reader' }).waitFor()
+  const changed = await page.evaluate(() => window.saved)
+  assert.deepEqual(changed.blobs, {})
+  assert.equal(changed.profiles[0].tls, true)
+  assert.equal(await page.evaluate(() => window.requests.length), 3)
   await page.close()
   console.log('Verified DatabaseQuery with a simulated SDK parent')
 }

@@ -1,4 +1,5 @@
 import { profile, merge, engines as ports, identity, environments, importSources } from '../profiles.mjs'
+import { rdsEndpoint } from '../rds.mjs'
 import { googleForm } from './google.mjs'
 import { createVault, unlock, seal } from '../vault.mjs'
 import {
@@ -15,6 +16,8 @@ import {
   secretInput,
   passwordFromVault,
   target,
+  rdsLabel,
+  option,
   transportWarning,
   message,
 } from './common.mjs'
@@ -40,24 +43,43 @@ const network = () =>
     ),
   )
 
+// The menu offers provider shortcuts while profiles retain the native SQL driver.
+function driverMenu(p) {
+  const engine = select(Object.entries(engines), p?.engine)
+  const aws = node('optgroup', '')
+  aws.label = 'Amazon RDS / Aurora'
+  for (const id of ['mysql', 'postgresql', 'mariadb']) aws.append(option('aws:' + id, 'AWS · ' + engines[id]))
+  engine.append(aws)
+  if (p && rdsEndpoint(p)) engine.value = 'aws:' + p.engine
+  return engine
+}
+
 export function configure(state, p, refresh) {
   const d = modal(p ? t('Edit connection', 'Editar conexión') : t('New connection', 'Nueva conexión'))
-  const engine = select(Object.entries(engines), p?.engine),
+  const engine = driverMenu(p),
+    driver = () => engine.value.replace(/^aws:/, ''),
+    awsSelected = () => engine.value.startsWith('aws:'),
     env = chooseEnv(p?.env || 'other'),
     name = input(p?.name),
     user = input(p?.user),
     database = input(p?.database)
   const host = input(p?.host || 'localhost'),
-    port = input(p?.port || ports[engine.value], 'number')
+    port = input(p?.port || ports[driver()], 'number')
   const folder = input(p?.folder),
     scope = scopeMenu(state, p?.scope),
     tls = checkbox(t('TLS · verify certificate', 'TLS · verificar certificado'), p?.tls)
   const pw = secretInput()
-  const transport = node(
-    'small',
-    'warning',
-    transportWarning({ host: host.value, tls: tls.controlInput.checked }),
-  )
+  const transport = node('small', 'warning')
+  const hostTitle = node('span')
+  const databaseTitle = node('span')
+  const address = row(label(hostTitle, host), label(t('Port', 'Puerto'), port))
+  address.classList.add('address')
+  const rdsInfo = node('div', 'rds-info')
+  const route = () => rdsEndpoint({ engine: driver(), host: host.value })
+  const help = network()
+  rdsInfo.id = 'rds-info'
+  rdsInfo.setAttribute('role', 'status')
+  tls.controlInput.id = 'verify-tls'
   name.id = 'name'
   engine.id = 'engine'
   host.id = 'host'
@@ -69,26 +91,64 @@ export function configure(state, p, refresh) {
   const server = node(
     'div',
     'settings-group',
-    row(label(t('Host', 'Servidor'), host), label(t('Port', 'Puerto'), port)),
-    row(
-      label(t('Database / Redis index', 'Base / índice de Redis'), database),
-      label(t('User', 'Usuario'), user),
-    ),
+    address,
+    rdsInfo,
+    row(label(databaseTitle, database), label(t('User', 'Usuario'), user)),
     tls,
     transport,
-    network(),
+    help,
     label(t('Password for connection test only', 'Contraseña solo para probar la conexión'), pw),
   )
+  function updateEndpoint() {
+    const aws = route()
+    const managed = awsSelected() || !!aws
+    d.el.classList.toggle('aws', managed)
+    hostTitle.textContent = managed ? 'Endpoint' : t('Host', 'Servidor')
+    host.title = aws ? host.value.trim() : ''
+    host.placeholder = managed ? t('Paste the AWS endpoint', 'Pega el endpoint de AWS') : ''
+    tls.controlInput.disabled = managed
+    if (managed) tls.controlInput.checked = true
+    help.hidden = managed
+    rdsInfo.hidden = !managed
+    if (managed) {
+      rdsInfo.replaceChildren(
+        node('strong', '', 'Amazon RDS / Aurora' + (aws ? ' · ' + rdsLabel(aws) : '')),
+        node(
+          'small',
+          '',
+          aws?.kind === 'reader'
+            ? t('Read only in every environment.', 'Solo lectura en todos los entornos.')
+            : t(
+                'Use the database user. The OpenChamber server needs network access to the endpoint.',
+                'Usa el usuario de la base. El servidor de OpenChamber necesita acceso de red al endpoint.',
+              ),
+        ),
+      )
+    }
+    transport.textContent = transportWarning({
+      engine: driver(),
+      host: host.value,
+      tls: tls.controlInput.checked,
+    })
+  }
   const display = () => {
     const google = engine.value === 'bigquery'
     server.hidden = google
     cloud.box.hidden = !google
+    databaseTitle.textContent =
+      driver() === 'redis' ? t('Redis index', 'Índice de Redis') : t('Database', 'Base de datos')
+    if (awsSelected() && host.value === 'localhost') host.value = ''
     pw.value = ''
+    updateEndpoint()
   }
   display()
+  let previousDriver = driver()
   engine.onchange = () => {
+    if (['redis', 'bigquery'].includes(driver()) && rdsEndpoint({ engine: previousDriver, host: host.value }))
+      host.value = ''
     display()
-    port.value = ports[engine.value] ?? ''
+    if (previousDriver !== driver()) port.value = ports[driver()] ?? ''
+    previousDriver = driver()
     if (engine.value === 'redis') database.value = '0'
     else if (database.value === '0') database.value = ''
   }
@@ -99,11 +159,12 @@ export function configure(state, p, refresh) {
     cloud.box,
     row(label(t('Folder', 'Carpeta'), folder), label(t('Scope', 'Ámbito'), scope)),
   )
-  const read = () =>
-    profile({
+  const read = () => {
+    if (awsSelected() && !route()) throw Error('awsHost')
+    const data = profile({
       id: p?.id,
       name: name.value,
-      engine: engine.value,
+      engine: driver(),
       env: env.value,
       host: host.value,
       port: port.value,
@@ -114,6 +175,18 @@ export function configure(state, p, refresh) {
       tls: tls.controlInput.checked,
       ...(engine.value === 'bigquery' ? cloud.read() : {}),
     })
+    // The old TLS bit is authenticated vault metadata. A rename must not
+    // discard a saved password. The service always forces TLS for RDS.
+    if (
+      p &&
+      state.blobs[p.id] &&
+      !p.tls &&
+      rdsEndpoint(p) &&
+      identity({ ...data, tls: false }) === identity(p)
+    )
+      data.tls = false
+    return data
+  }
   if (p) {
     const remove = button(
       t('Delete', 'Eliminar'),
@@ -147,7 +220,8 @@ export function configure(state, p, refresh) {
   d.content.append(warning)
   d.content.oninput = (e) => {
     if ([host, port, engine, user, database, tls.controlInput].includes(e.target)) pw.value = ''
-    transport.textContent = transportWarning({ host: host.value, tls: tls.controlInput.checked })
+    if (e.target === host && route()) engine.value = 'aws:' + driver()
+    if ([engine, host, tls.controlInput].includes(e.target)) updateEndpoint()
     d.status.textContent = ''
     if (!p || !state.blobs[p.id]) return
     try {
@@ -167,10 +241,9 @@ export function configure(state, p, refresh) {
     d.action(
       t('Test connection', 'Probar conexión'),
       async () => {
-        const data = read(),
-          password = pw.value
+        const password = pw.value
         pw.value = ''
-        await request(data, password, { op: 'test' })
+        await request(read(), password, { op: 'test' })
         d.status.className = 'status ok'
         d.status.textContent = t('Connected', 'Conexión correcta')
       },
@@ -180,6 +253,7 @@ export function configure(state, p, refresh) {
     d.action(
       t('Save', 'Guardar'),
       async () => {
+        pw.value = ''
         const value = read()
         const blobs = { ...state.blobs }
         if (p && identity(value) !== identity(p)) delete blobs[p.id]

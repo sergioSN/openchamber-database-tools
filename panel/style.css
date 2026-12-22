@@ -882,3 +882,31 @@ pre {
 .engines .bigquery {
   color: var(--accent);
 }
+
+dialog.aws {
+  width: min(94vw, 600px);
+}
+.form .address > .field:first-child {
+  flex: 1 1 170px;
+}
+.form .address > .field:last-child {
+  flex: 0 0 92px;
+}
+.field > span {
+  font: inherit;
+}
+@media (max-width: 430px) {
+  dialog.aws .form .row:not(.address) > .field:has(select) {
+    flex-basis: 100%;
+  }
+}
+.rds-info {
+  border-inline-start: 3px solid var(--accent);
+  padding: 8px 11px;
+  background: var(--wash);
+  border-radius: 4px;
+  font-size: 12px;
+}
+.rds-info small {
+  margin-top: 3px;
+}
