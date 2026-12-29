@@ -1,6 +1,6 @@
 # OpenChamber Database Tools
 
-Use [ai-de-harness](.harness-lock.json) at the pinned revision. Follow the [Cloud startup guide](https://github.com/sergioSN/opencode-harness/blob/2fc102b0b38821e7d36a834b25404d8d586189f7/docs/codex.md#start-each-codex-cloud-task) and read the shared rules. Use `ship-change` for substantial work.
+Use [ai-de-harness](.harness-lock.json) at the pinned revision. Follow the [Cloud startup guide](https://github.com/sergioSN/opencode-harness/blob/e429e65ebe581e1d195b3e046e2c8f3256326ac9/docs/codex.md#start-each-codex-cloud-task) and read the shared rules. Use `ship-change` for substantial work.
 
 - Use Node 24 and pnpm 12.30.1. Run `pnpm install --frozen-lockfile`, `pnpm run lint` and `pnpm run bundle`. Test service changes with `pnpm run test:db` and the user interface with `pnpm run test:web` as documented in the README.
 - Use isolated fixtures. Never include a real connection, password, log or database record in the repository. Never send queries or results to a session automatically.
